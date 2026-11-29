@@ -16,6 +16,7 @@ from domain.models.shopping_list import ShoppingItem, ShoppingList, ShoppingList
 from domain.models.shopping_projection import ShoppingProjection, ShoppingProjectionIngredient
 from domain.ports.output.meal_plan_client import MealPlanClient
 from domain.ports.output.shopping_list_repository import ShoppingListRepository
+from domain.unit_conversion import canonicalize_quantity
 
 
 def _matches_item_filters(
@@ -116,21 +117,26 @@ class ShoppingListService(BaseService[ShoppingList]):
         return await self._merge_refresh(existing, regenerated)
 
     async def _merge_refresh(self, existing: ShoppingList, regenerated: ShoppingList) -> ShoppingList:
-        previous_by_key = {
-            item.source_key: item
-            for item in existing.items
-            if item.source_key is not None and not item.manual
-        }
+        previous_by_key: dict[str, list[ShoppingItem]] = {}
+        for item in existing.items:
+            if item.manual or item.ingredient_uuid is None:
+                continue
+            key = self._canonical_source_key(item.ingredient_uuid, item.unit)
+            previous_by_key.setdefault(key, []).append(item)
         merged_generated: list[ShoppingItem] = []
         for item in regenerated.items:
-            previous = previous_by_key.get(item.source_key) if item.source_key is not None else None
-            if previous is not None:
+            previous_items = previous_by_key.get(item.source_key or "", [])
+            if previous_items:
+                previous = previous_items[0]
                 item = item.model_copy(
                     update={
                         "uuid": previous.uuid,
-                        "checked": previous.checked,
-                        "supplier_uuid": previous.supplier_uuid,
-                        "note": previous.note,
+                        "checked": all(candidate.checked for candidate in previous_items),
+                        "supplier_uuid": next(
+                            (candidate.supplier_uuid for candidate in previous_items if candidate.supplier_uuid is not None),
+                            None,
+                        ),
+                        "note": next((candidate.note for candidate in previous_items if candidate.note), None),
                     },
                 )
             merged_generated.append(item)
@@ -260,6 +266,7 @@ class ShoppingListService(BaseService[ShoppingList]):
         return existing
 
     def _list_from_projection(self, projection: ShoppingProjection, name: str) -> ShoppingList:
+        items = self._items_from_projection_ingredients(projection.ingredients)
         warnings = [
             ShoppingListWarning(
                 code=warning.code,
@@ -267,8 +274,10 @@ class ShoppingListService(BaseService[ShoppingList]):
                 details=warning.details,
             )
             for warning in projection.warnings
+            if warning.code != ShoppingWarningCode.UNIT_MISMATCH
         ]
-        if not projection.ingredients:
+        warnings.extend(self._warnings_for_items(items))
+        if not items:
             warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
         return ShoppingList(
             name=name,
@@ -278,7 +287,7 @@ class ShoppingListService(BaseService[ShoppingList]):
             period_start=projection.period.start,
             period_end=projection.period.end,
             generated_at=datetime.now(timezone.utc),
-            items=[self._item_from_projection_ingredient(item) for item in projection.ingredients],
+            items=items,
             warnings=warnings,
         )
 
@@ -302,7 +311,7 @@ class ShoppingListService(BaseService[ShoppingList]):
         date_end: date,
         name: str,
     ) -> ShoppingList:
-        items_by_key: dict[str, ShoppingItem] = {}
+        projected_ingredients: list[ShoppingProjectionIngredient] = []
         source_meal_plan_uuids: list[StdUUID] = []
         for projection in projections:
             source_meal_plan_uuids.append(projection.meal_plan_uuid)
@@ -310,19 +319,8 @@ class ShoppingListService(BaseService[ShoppingList]):
                 clipped = self._clip_projection_ingredient(ingredient, projection, date_start, date_end)
                 if clipped is None:
                     continue
-                item = self._item_from_projection_ingredient(clipped)
-                if item.source_key is None or item.source_key not in items_by_key:
-                    if item.source_key is not None:
-                        items_by_key[item.source_key] = item
-                    continue
-                existing = items_by_key[item.source_key]
-                items_by_key[item.source_key] = existing.model_copy(
-                    update={
-                        "quantity": (existing.quantity or 0) + (item.quantity or 0),
-                        "lines": [*existing.lines, *item.lines],
-                    },
-                )
-        items = list(items_by_key.values())
+                projected_ingredients.append(clipped)
+        items = self._items_from_projection_ingredients(projected_ingredients)
         warnings = self._warnings_for_items(items)
         if not items:
             warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
@@ -380,13 +378,13 @@ class ShoppingListService(BaseService[ShoppingList]):
 
     @staticmethod
     def _item_from_projection_ingredient(ingredient: ShoppingProjectionIngredient) -> ShoppingItem:
-        unit = ingredient.aggregated.unit.strip()
-        source_key = f"{ingredient.ingredient_uuid}:{unit.casefold()}"
+        aggregated = canonicalize_quantity(ingredient.aggregated.quantity, ingredient.aggregated.unit)
+        source_key = ShoppingListService._canonical_source_key(ingredient.ingredient_uuid, aggregated.unit)
         return ShoppingItem(
             name=ingredient.name or str(ingredient.ingredient_uuid),
             ingredient_uuid=ingredient.ingredient_uuid,
-            quantity=ingredient.aggregated.quantity,
-            unit=unit,
+            quantity=aggregated.quantity,
+            unit=aggregated.unit,
             rayon=ingredient.rayon,
             group=ingredient.group,
             supplier_uuid=ingredient.supplier_uuid,
@@ -399,13 +397,41 @@ class ShoppingListService(BaseService[ShoppingList]):
                     source_uuid=line.source_uuid,
                     slot_date=line.slot_date,
                     slot_code=line.slot_code,
-                    scaled_quantity=line.scaled_quantity,
-                    unit=line.unit,
+                    scaled_quantity=canonicalize_quantity(line.scaled_quantity, line.unit).quantity,
+                    unit=canonicalize_quantity(line.scaled_quantity, line.unit).unit,
                     scale_factor=line.scale_factor,
                 )
                 for line in ingredient.lines
             ],
         )
+
+    @staticmethod
+    def _canonical_source_key(ingredient_uuid: StdUUID, unit: str | None) -> str:
+        canonical_unit = canonicalize_quantity(0, unit or "").unit
+        return f"{ingredient_uuid}:{canonical_unit.casefold()}"
+
+    @classmethod
+    def _items_from_projection_ingredients(
+        cls,
+        ingredients: list[ShoppingProjectionIngredient],
+    ) -> list[ShoppingItem]:
+        items_by_key: dict[str, ShoppingItem] = {}
+        for ingredient in ingredients:
+            item = cls._item_from_projection_ingredient(ingredient)
+            key = item.source_key
+            if key is None:
+                continue
+            if key not in items_by_key:
+                items_by_key[key] = item
+                continue
+            existing = items_by_key[key]
+            items_by_key[key] = existing.model_copy(
+                update={
+                    "quantity": (existing.quantity or 0) + (item.quantity or 0),
+                    "lines": [*existing.lines, *item.lines],
+                },
+            )
+        return list(items_by_key.values())
 
     @staticmethod
     def _status_after_generation(warnings: list[ShoppingListWarning]) -> ShoppingListStatus:

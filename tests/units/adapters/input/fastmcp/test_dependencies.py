@@ -1,9 +1,11 @@
 """Tests for adapters/input/fastmcp/dependencies.py."""
 
-import pytest
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import fastmcp
+import pytest
+from arclith.domain.models.tenant import AdapterTenantCoords, TenantContext
 
 
 async def test_inject_tenant_uri_with_none_context():
@@ -136,3 +138,121 @@ async def test_require_auth_mcp_with_license_validator():
         fn = _get_require_auth_mcp_fn()
         assert callable(fn)
 
+
+def test_local_tenant_uri_depends_on_the_explicit_auth_bypass(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    monkeypatch.setenv("REKIPE_TENANT_URI", "foyer-demo")
+    monkeypatch.setenv("REKIPE_AUTH_DISABLED", "true")
+    assert dependencies.local_tenant_uri() == "foyer-demo"
+    monkeypatch.setenv("REKIPE_AUTH_DISABLED", "false")
+    assert dependencies.local_tenant_uri() is None
+
+
+def test_shopping_tenant_context_uses_the_dedicated_database():
+    from adapters.input.fastmcp.dependencies import _shopping_tenant_context
+
+    empty = TenantContext(adapters={})
+    assert _shopping_tenant_context(empty) is empty
+
+    default = TenantContext(adapters={
+        "mongodb": AdapterTenantCoords(params={"db_name": "recipe"}),
+    })
+    assert _shopping_tenant_context(default) is default
+
+    shared = TenantContext(adapters={
+        "mongodb": AdapterTenantCoords(params={
+            "db_name": "recipe",
+            "shopping_db_name": "shopping",
+        }),
+    })
+    resolved = _shopping_tenant_context(shared)
+    assert resolved.get("mongodb").get("db_name") == "shopping"
+    assert shared.get("mongodb").get("db_name") == "recipe"
+
+
+def test_extract_headers_handles_complete_missing_and_invalid_contexts():
+    from adapters.input.fastmcp.dependencies import _extract_headers
+
+    complete = SimpleNamespace(request_context=SimpleNamespace(
+        request=SimpleNamespace(headers={"x-tenant-uri": "foyer-demo"}),
+    ))
+    assert _extract_headers(complete) == {"x-tenant-uri": "foyer-demo"}
+    assert _extract_headers(SimpleNamespace(request_context=None)) == {}
+    assert _extract_headers(SimpleNamespace(request_context=SimpleNamespace(request=None))) == {}
+    assert _extract_headers(SimpleNamespace()) == {}
+
+
+async def test_header_tenant_injection_sets_the_shopping_context(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    config = SimpleNamespace(adapters=SimpleNamespace(multitenant=True))
+    tenant_context = TenantContext(adapters={
+        "mongodb": AdapterTenantCoords(params={"shopping_db_name": "shopping"}),
+    })
+    resolver = SimpleNamespace(resolve=AsyncMock(return_value=tenant_context))
+    context = SimpleNamespace(request_context=SimpleNamespace(
+        request=SimpleNamespace(headers={"x-tenant-uri": "foyer-demo"}),
+    ))
+
+    monkeypatch.setattr(dependencies, "_get_config", lambda: config)
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: True)
+    monkeypatch.setattr(dependencies, "_get_header_tenant_resolver", lambda: resolver)
+    with patch("arclith.adapters.context.set_tenant_context") as set_context:
+        assert await dependencies._inject_from_tenant_header(context) is True
+
+    resolver.resolve.assert_awaited_once_with("foyer-demo")
+    assert set_context.call_args.args[0].get("mongodb").get("db_name") == "shopping"
+
+
+async def test_header_tenant_injection_requires_multitenancy_auth_bypass_and_header(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    context = SimpleNamespace(request_context=SimpleNamespace(
+        request=SimpleNamespace(headers={}),
+    ))
+    config = SimpleNamespace(adapters=SimpleNamespace(multitenant=False))
+    monkeypatch.setattr(dependencies, "_get_config", lambda: config)
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: True)
+    assert await dependencies._inject_from_tenant_header(context) is False
+
+    config.adapters.multitenant = True
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: False)
+    assert await dependencies._inject_from_tenant_header(context) is False
+
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: True)
+    assert await dependencies._inject_from_tenant_header(context) is False
+
+
+async def test_inject_tenant_uri_uses_header_shortcut_or_default_injector(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    context = MagicMock(spec=fastmcp.Context)
+    header_injector = AsyncMock(return_value=True)
+    default_injector = AsyncMock()
+    monkeypatch.setattr(dependencies, "_inject_from_tenant_header", header_injector)
+    monkeypatch.setattr(dependencies, "_get_inject_fn", lambda: default_injector)
+
+    await dependencies.inject_tenant_uri(context)
+    default_injector.assert_not_awaited()
+
+    header_injector.return_value = False
+    await dependencies.inject_tenant_uri(context)
+    default_injector.assert_awaited_once_with(context)
+
+
+async def test_require_auth_mcp_supports_local_bypass_and_delegation(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: True)
+    assert await dependencies.require_auth_mcp(None) == {
+        "sub": "local-dev",
+        "auth_disabled": True,
+    }
+
+    delegated = AsyncMock(return_value={"sub": "user"})
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: False)
+    monkeypatch.setattr(dependencies, "_get_require_auth_mcp_fn", lambda: delegated)
+    context = MagicMock(spec=fastmcp.Context)
+    assert await dependencies.require_auth_mcp(context) == {"sub": "user"}
+    delegated.assert_awaited_once_with(context)
