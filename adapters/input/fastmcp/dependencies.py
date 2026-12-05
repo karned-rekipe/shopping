@@ -55,6 +55,8 @@ def _build_license_validator(config):
 @cache
 def _get_inject_fn() -> Callable:
     config = _get_config()
+    if not config.adapters.multitenant:
+        return make_inject_tenant_uri(config)
     return make_inject_tenant_uri(
         config,
         jwt_decoder=_build_jwt_decoder(config),

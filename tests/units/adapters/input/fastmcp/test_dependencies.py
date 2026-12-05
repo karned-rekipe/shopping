@@ -63,6 +63,29 @@ def test_inject_fn_is_cached():
     assert fn1 is fn2
 
 
+def test_inject_fn_preserves_single_tenant_mode_without_tenant_config(monkeypatch):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    config = SimpleNamespace(
+        adapters=SimpleNamespace(multitenant=False),
+        tenant=None,
+    )
+    jwt_builder = MagicMock(side_effect=AssertionError("JWT decoder must not be built"))
+    tenant_resolver_builder = MagicMock(side_effect=AssertionError("Tenant resolver must not be built"))
+    monkeypatch.setattr(dependencies, "_get_config", lambda: config)
+    monkeypatch.setattr(dependencies, "_build_jwt_decoder", jwt_builder)
+    monkeypatch.setattr(dependencies, "_get_header_tenant_resolver", tenant_resolver_builder)
+    dependencies._get_inject_fn.cache_clear()
+    try:
+        injector = dependencies._get_inject_fn()
+    finally:
+        dependencies._get_inject_fn.cache_clear()
+
+    assert callable(injector)
+    jwt_builder.assert_not_called()
+    tenant_resolver_builder.assert_not_called()
+
+
 def test_require_auth_mcp_fn_is_cached():
     """Test that require_auth_mcp function is cached."""
     with patch("adapters.input.fastmcp.dependencies.load_config_dir") as mock_config:
