@@ -14,18 +14,42 @@ class DuckDBSupplierRepository(DuckDBRepository[Supplier], SupplierRepository):
         )
         return [self._row_to_entity(row) for row in rows]
 
+    def _find_page(
+        self,
+        where_clause: str,
+        params: list[str],
+        offset: int,
+        limit: int | None,
+    ) -> tuple[list[Supplier], int]:
+        count_rows = self._fetch(
+            f"SELECT COUNT(*) AS __total FROM {self._table} {where_clause}",  # nosec B608
+            params,
+        )
+        total = int(count_rows[0]["__total"]) if count_rows else 0
+        limit_clause = f"LIMIT {limit}" if limit is not None else ""
+        rows = self._fetch(
+            f"SELECT * FROM {self._table} {where_clause} "  # nosec B608
+            f"ORDER BY rowid {limit_clause} OFFSET {offset}",
+            params,
+        )
+        return [self._row_to_entity(row) for row in rows], total
+
+    async def find_page(
+        self,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> tuple[list[Supplier], int]:
+        return self._find_page("WHERE deleted_at IS NULL", [], offset, limit)
+
     async def find_page_by_name(
         self,
         name: str,
         offset: int = 0,
         limit: int | None = None,
     ) -> tuple[list[Supplier], int]:
-        limit_clause = f"LIMIT {limit}" if limit is not None else ""
-        rows = self._fetch(
-            f"SELECT *, COUNT(*) OVER () AS __total FROM {self._table} "  # nosec B608
-            "WHERE deleted_at IS NULL AND lower(name) LIKE ? "
-            f"ORDER BY rowid OFFSET {offset} {limit_clause}",
+        return self._find_page(
+            "WHERE deleted_at IS NULL AND lower(name) LIKE ?",
             [f"%{name.lower()}%"],
+            offset,
+            limit,
         )
-        total = int(rows[0]["__total"]) if rows else 0
-        return [self._row_to_entity({k: v for k, v in row.items() if k != "__total"}) for row in rows], total

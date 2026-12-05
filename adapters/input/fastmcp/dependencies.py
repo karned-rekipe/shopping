@@ -9,6 +9,7 @@ import fastmcp
 
 from arclith.adapters.input.fastmcp.dependencies import make_inject_tenant_uri
 from arclith.domain.models.tenant import AdapterTenantCoords, TenantContext
+from arclith.domain.ports.tenant_resolver import TenantResolver
 from arclith.infrastructure.config import load_config_dir
 
 _CONFIG_PATH = Path(__file__).parent.parent.parent.parent / "config"
@@ -30,9 +31,38 @@ def _get_config():
     return load_config_dir(_CONFIG_PATH)
 
 
+def _build_jwt_decoder(config):
+    from arclith.adapters.input.jwt.decoder import JWTDecoder
+    from arclith.adapters.output.memory.cache_adapter import MemoryCacheAdapter
+
+    keycloak = config.keycloak
+    if keycloak is None:
+        raise RuntimeError("config.keycloak requis pour l'authentification MCP")
+    return JWTDecoder(
+        jwks_uri=f"{keycloak.url}/realms/{keycloak.realm}/protocol/openid-connect/certs",
+        audience=keycloak.audience,
+        cache=MemoryCacheAdapter(),
+        ttl_s=config.cache.jwks_ttl,
+    )
+
+
+def _build_license_validator(config):
+    from arclith.adapters.input.license.validator import RoleLicenseValidator
+
+    return RoleLicenseValidator(config.license.role) if config.license else None
+
+
 @cache
 def _get_inject_fn() -> Callable:
-    return make_inject_tenant_uri(_get_config())
+    config = _get_config()
+    if not config.adapters.multitenant:
+        return make_inject_tenant_uri(config)
+    return make_inject_tenant_uri(
+        config,
+        jwt_decoder=_build_jwt_decoder(config),
+        license_validator=_build_license_validator(config),
+        tenant_resolvers=[_ShoppingTenantResolver(_get_header_tenant_resolver())],
+    )
 
 
 @cache
@@ -67,6 +97,14 @@ def _shopping_tenant_context(ctx: TenantContext) -> TenantContext:
     params["db_name"] = shopping_db_name
     adapters["mongodb"] = AdapterTenantCoords(params=params)
     return TenantContext(adapters=adapters)
+
+
+class _ShoppingTenantResolver(TenantResolver):
+    def __init__(self, delegate: TenantResolver) -> None:
+        self._delegate = delegate
+
+    async def resolve(self, tenant_id: str) -> TenantContext:
+        return _shopping_tenant_context(await self._delegate.resolve(tenant_id))
 
 
 def _extract_headers(ctx: fastmcp.Context) -> dict[str, str]:
@@ -108,22 +146,12 @@ async def inject_tenant_uri(ctx: fastmcp.Context | None) -> None:
 @cache
 def _get_require_auth_mcp_fn() -> Callable:
     from arclith.adapters.input.fastmcp.auth import make_require_auth_tool
-    from arclith.adapters.input.jwt.decoder import JWTDecoder
-    from arclith.adapters.input.license.validator import RoleLicenseValidator
-    from arclith.adapters.output.memory.cache_adapter import MemoryCacheAdapter
 
     config = _get_config()
-    kc = config.keycloak
-    if kc is None:
-        raise RuntimeError("config.keycloak requis pour require_auth_mcp — ajouter la section dans config.yaml")
-    decoder = JWTDecoder(
-        jwks_uri=f"{kc.url}/realms/{kc.realm}/protocol/openid-connect/certs",
-        audience=kc.audience,
-        cache=MemoryCacheAdapter(),
-        ttl_s=config.cache.jwks_ttl,
+    return make_require_auth_tool(
+        jwt_decoder=_build_jwt_decoder(config),
+        license_validator=_build_license_validator(config),
     )
-    license_validator = RoleLicenseValidator(config.license.role) if config.license else None
-    return make_require_auth_tool(jwt_decoder=decoder, license_validator=license_validator)
 
 
 async def require_auth_mcp(ctx: fastmcp.Context | None) -> dict:
