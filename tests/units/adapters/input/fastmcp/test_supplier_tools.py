@@ -1,8 +1,10 @@
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import fastmcp
 import pytest
+from arclith.domain.models.tenant import AdapterTenantCoords, TenantContext
 from fastmcp.exceptions import ToolError
 from uuid6 import uuid7
 
@@ -230,3 +232,61 @@ async def test_supplier_tools_keep_tenant_results_isolated(logger):
     assert isinstance(tenant_b_result, dict)
     assert [item["uuid"] for item in tenant_a_result["items"]] == [str(supplier_a.uuid)]
     assert [item["uuid"] for item in tenant_b_result["items"]] == [str(supplier_b.uuid)]
+
+
+async def test_both_supplier_tools_use_the_authenticated_tenant_injector(
+    supplier_service,
+    logger,
+    monkeypatch,
+):
+    import adapters.input.fastmcp.dependencies as dependencies
+
+    supplier = await supplier_service.create(Supplier(name="Carrefour"))
+    config = SimpleNamespace(
+        adapters=SimpleNamespace(multitenant=True),
+        tenant=SimpleNamespace(tenant_claim="sub"),
+    )
+    decoder = SimpleNamespace(decode=AsyncMock(return_value={"sub": "foyer-auth"}))
+    tenant_context = TenantContext(adapters={
+        "mongodb": AdapterTenantCoords(params={
+            "db_name": "recipe",
+            "shopping_db_name": "shopping",
+        }),
+    })
+    resolver = SimpleNamespace(resolve=AsyncMock(return_value=tenant_context))
+    context = SimpleNamespace(request_context=SimpleNamespace(
+        request=SimpleNamespace(headers={"authorization": "Bearer token"}),
+    ))
+
+    monkeypatch.setattr(dependencies, "_get_config", lambda: config)
+    monkeypatch.setattr(dependencies, "_is_auth_disabled", lambda: False)
+    monkeypatch.setattr(dependencies, "_build_jwt_decoder", lambda _config: decoder)
+    monkeypatch.setattr(dependencies, "_build_license_validator", lambda _config: None)
+    monkeypatch.setattr(dependencies, "_get_header_tenant_resolver", lambda: resolver)
+    dependencies._get_inject_fn.cache_clear()
+
+    mcp = fastmcp.FastMCP("authenticated-tenant-test")
+    require_auth = AsyncMock(return_value={"sub": "foyer-auth"})
+    with patch("adapters.input.fastmcp.tools.supplier_tools.require_auth_mcp", new=require_auth):
+        SupplierMCP(supplier_service, logger, mcp)
+        list_tool = await mcp._local_provider.get_tool("list_suppliers")
+        get_tool = await mcp._local_provider.get_tool("get_supplier")
+        assert list_tool is not None
+        assert get_tool is not None
+        try:
+            with patch("arclith.adapters.input.auth_pipeline.set_tenant_context") as set_context:
+                listed = await list_tool.fn(name=None, offset=0, limit=20, ctx=context)
+                fetched = await get_tool.fn(uuid=str(supplier.uuid), ctx=context)
+        finally:
+            dependencies._get_inject_fn.cache_clear()
+
+    assert listed["items"][0]["uuid"] == str(supplier.uuid)
+    assert fetched["uuid"] == str(supplier.uuid)
+    assert require_auth.await_count == 2
+    assert decoder.decode.await_count == 2
+    assert resolver.resolve.await_count == 2
+    assert set_context.call_count == 2
+    assert all(
+        call.args[0].get("mongodb").get("db_name") == "shopping"
+        for call in set_context.call_args_list
+    )
