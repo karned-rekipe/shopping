@@ -101,10 +101,12 @@ def build_mcp_auth_provider() -> RemoteAuthProvider | None:
     required_role = os.getenv("REKIPE_MCP_AUTH_REQUIRED_ROLE", "rekipe:mcp-access").strip()
     if not required_role:
         raise RuntimeError("REKIPE_MCP_AUTH_REQUIRED_ROLE ne peut pas être vide")
+    resource_url = f"{public_base_url}/mcp"
 
     verifier = KeycloakJWTVerifier(
         jwks_uri=jwks_uri,
         issuer=issuer_url,
+        audience=resource_url,
         algorithm="RS256",
         required_role=required_role,
     )
