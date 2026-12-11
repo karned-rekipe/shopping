@@ -267,18 +267,7 @@ class ShoppingListService(BaseService[ShoppingList]):
 
     def _list_from_projection(self, projection: ShoppingProjection, name: str) -> ShoppingList:
         items = self._items_from_projection_ingredients(projection.ingredients)
-        warnings = [
-            ShoppingListWarning(
-                code=warning.code,
-                status=warning.status,
-                ingredient_uuid=warning.ingredient_uuid,
-                routine_uuid=warning.routine_uuid,
-                member_id=warning.member_id,
-                details=warning.details,
-            )
-            for warning in projection.warnings
-            if warning.code != ShoppingWarningCode.UNIT_MISMATCH
-        ]
+        warnings = self._projection_warnings([projection])
         warnings.extend(self._warnings_for_items(items))
         if not items:
             warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))

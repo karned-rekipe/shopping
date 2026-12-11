@@ -212,6 +212,19 @@ def test_member_routine_provenance_and_warning_survive_materialization(service):
     assert generated.status == ShoppingListStatus.TO_CHECK
 
 
+def test_plan_generation_preserves_projection_warnings_without_duplicates(service):
+    projection = member_routine_projection()
+    duplicate_warning_projection = projection.model_copy(
+        update={"warnings": [projection.warnings[0], projection.warnings[0]]},
+    )
+
+    generated = service._list_from_projection(duplicate_warning_projection, "Courses")
+
+    assert [warning.code for warning in generated.warnings] == ["missing_quantity"]
+    assert generated.warnings[0].status == "to_check"
+    assert generated.status == ShoppingListStatus.TO_CHECK
+
+
 def test_period_generation_preserves_projection_warnings_without_duplicates(service):
     projection = member_routine_projection()
 
