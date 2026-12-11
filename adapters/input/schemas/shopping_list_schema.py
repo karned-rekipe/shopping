@@ -14,18 +14,30 @@ class ShoppingSourceLineSchema(BaseModel):
 
     source_type: str
     source_uuid: StdUUID
+    routine_uuid: StdUUID | None = None
+    routine_label: str | None = None
+    occurrence_uuid: StdUUID | None = None
+    member_id: StdUUID | None = None
     slot_date: date | None = None
     slot_code: str | None = None
+    source_food_type: str | None = None
+    recipe_uuid: StdUUID | None = None
+    unit_quantity: float | None = None
+    occurrence_count: int | None = None
     scaled_quantity: float
     unit: str
     scale_factor: float
+    headcount: int | None = None
 
 
 class ShoppingListWarningSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     code: str
+    status: str | None = None
     ingredient_uuid: StdUUID | None = None
+    routine_uuid: StdUUID | None = None
+    member_id: StdUUID | None = None
     details: str | None = None
 
 

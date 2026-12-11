@@ -267,15 +267,7 @@ class ShoppingListService(BaseService[ShoppingList]):
 
     def _list_from_projection(self, projection: ShoppingProjection, name: str) -> ShoppingList:
         items = self._items_from_projection_ingredients(projection.ingredients)
-        warnings = [
-            ShoppingListWarning(
-                code=warning.code,
-                ingredient_uuid=warning.ingredient_uuid,
-                details=warning.details,
-            )
-            for warning in projection.warnings
-            if warning.code != ShoppingWarningCode.UNIT_MISMATCH
-        ]
+        warnings = self._projection_warnings([projection])
         warnings.extend(self._warnings_for_items(items))
         if not items:
             warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
@@ -321,7 +313,8 @@ class ShoppingListService(BaseService[ShoppingList]):
                     continue
                 projected_ingredients.append(clipped)
         items = self._items_from_projection_ingredients(projected_ingredients)
-        warnings = self._warnings_for_items(items)
+        warnings = self._projection_warnings(projections)
+        warnings.extend(self._warnings_for_items(items))
         if not items:
             warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
         return ShoppingList(
@@ -377,6 +370,36 @@ class ShoppingListService(BaseService[ShoppingList]):
         ]
 
     @staticmethod
+    def _projection_warnings(projections: list[ShoppingProjection]) -> list[ShoppingListWarning]:
+        warnings: list[ShoppingListWarning] = []
+        seen: set[tuple[str, StdUUID | None, StdUUID | None, StdUUID | None, str | None]] = set()
+        for projection in projections:
+            for warning in projection.warnings:
+                if warning.code == ShoppingWarningCode.UNIT_MISMATCH:
+                    continue
+                identity = (
+                    warning.code,
+                    warning.ingredient_uuid,
+                    warning.routine_uuid,
+                    warning.member_id,
+                    warning.details,
+                )
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                warnings.append(
+                    ShoppingListWarning(
+                        code=warning.code,
+                        status=warning.status,
+                        ingredient_uuid=warning.ingredient_uuid,
+                        routine_uuid=warning.routine_uuid,
+                        member_id=warning.member_id,
+                        details=warning.details,
+                    ),
+                )
+        return warnings
+
+    @staticmethod
     def _item_from_projection_ingredient(ingredient: ShoppingProjectionIngredient) -> ShoppingItem:
         aggregated = canonicalize_quantity(ingredient.aggregated.quantity, ingredient.aggregated.unit)
         source_key = ShoppingListService._canonical_source_key(ingredient.ingredient_uuid, aggregated.unit)
@@ -395,11 +418,24 @@ class ShoppingListService(BaseService[ShoppingList]):
                 ShoppingSourceLine(
                     source_type=line.source_type,
                     source_uuid=line.source_uuid,
+                    routine_uuid=line.routine_uuid,
+                    routine_label=line.routine_label,
+                    occurrence_uuid=line.occurrence_uuid,
+                    member_id=line.member_id,
                     slot_date=line.slot_date,
                     slot_code=line.slot_code,
+                    source_food_type=line.source_food_type,
+                    recipe_uuid=line.recipe_uuid,
+                    unit_quantity=(
+                        canonicalize_quantity(line.unit_quantity, line.unit).quantity
+                        if line.unit_quantity is not None
+                        else None
+                    ),
+                    occurrence_count=line.occurrence_count,
                     scaled_quantity=canonicalize_quantity(line.scaled_quantity, line.unit).quantity,
                     unit=canonicalize_quantity(line.scaled_quantity, line.unit).unit,
                     scale_factor=line.scale_factor,
+                    headcount=line.headcount,
                 )
                 for line in ingredient.lines
             ],

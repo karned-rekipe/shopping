@@ -131,3 +131,110 @@ def test_projection_keeps_incompatible_dimensions_visible(service):
     assert len(shopping_list.warnings) == 1
     assert shopping_list.warnings[0].code == ShoppingWarningCode.UNIT_MISMATCH
     assert shopping_list.warnings[0].details == "g vs ml"
+
+
+def member_routine_projection() -> ShoppingProjection:
+    ingredient_uuid = uuid4()
+    routine_uuid = uuid4()
+    member_uuid = uuid4()
+    occurrence_uuid = uuid4()
+    recipe_uuid = uuid4()
+    return ShoppingProjection.model_validate(
+        {
+            "meal_plan_uuid": str(uuid4()),
+            "period": {"start": "2026-01-05", "end": "2026-01-05"},
+            "generated_at": datetime.now(timezone.utc),
+            "totals": {"headcount_days": 1, "ingredients_count": 1, "groups_count": 0},
+            "ingredients": [
+                {
+                    "ingredient_uuid": str(ingredient_uuid),
+                    "name": "Lait",
+                    "lines": [
+                        {
+                            "source_type": "member_routine",
+                            "source_uuid": str(routine_uuid),
+                            "routine_uuid": str(routine_uuid),
+                            "routine_label": "Cappuccino",
+                            "occurrence_uuid": str(occurrence_uuid),
+                            "member_id": str(member_uuid),
+                            "slot_date": "2026-01-05",
+                            "slot_code": "breakfast",
+                            "source_food_type": "recipe",
+                            "recipe_uuid": str(recipe_uuid),
+                            "unit_quantity": 166.67,
+                            "occurrence_count": 3,
+                            "scaled_quantity": 500.01,
+                            "unit": "ml",
+                            "scale_factor": 3,
+                            "headcount": 1,
+                        },
+                    ],
+                    "aggregated": {"quantity": 500.01, "unit": "ml"},
+                },
+            ],
+            "warnings": [
+                {
+                    "code": "missing_quantity",
+                    "status": "to_check",
+                    "ingredient_uuid": str(uuid4()),
+                    "routine_uuid": str(routine_uuid),
+                    "member_id": str(member_uuid),
+                    "details": "La quantité doit être renseignée explicitement.",
+                },
+            ],
+        },
+    )
+
+
+def test_member_routine_provenance_and_warning_survive_materialization(service):
+    projection = member_routine_projection()
+
+    generated = service._list_from_projection(projection, "Courses")
+    regenerated = service._list_from_projection(projection, "Courses")
+    line = generated.items[0].lines[0]
+    warning = generated.warnings[0]
+
+    assert generated.items[0].model_dump(exclude={"uuid"}) == regenerated.items[0].model_dump(exclude={"uuid"})
+    assert line.source_type == "member_routine"
+    assert line.source_uuid == line.routine_uuid
+    assert line.routine_label == "Cappuccino"
+    assert line.occurrence_uuid is not None
+    assert line.member_id is not None
+    assert line.recipe_uuid is not None
+    assert line.source_food_type == "recipe"
+    assert line.unit_quantity == pytest.approx(166.67)
+    assert line.occurrence_count == 3
+    assert line.scaled_quantity == pytest.approx(500.01)
+    assert warning.code == "missing_quantity"
+    assert warning.status == "to_check"
+    assert warning.routine_uuid == line.routine_uuid
+    assert warning.member_id == line.member_id
+    assert generated.status == ShoppingListStatus.TO_CHECK
+
+
+def test_plan_generation_preserves_projection_warnings_without_duplicates(service):
+    projection = member_routine_projection()
+    duplicate_warning_projection = projection.model_copy(
+        update={"warnings": [projection.warnings[0], projection.warnings[0]]},
+    )
+
+    generated = service._list_from_projection(duplicate_warning_projection, "Courses")
+
+    assert [warning.code for warning in generated.warnings] == ["missing_quantity"]
+    assert generated.warnings[0].status == "to_check"
+    assert generated.status == ShoppingListStatus.TO_CHECK
+
+
+def test_period_generation_preserves_projection_warnings_without_duplicates(service):
+    projection = member_routine_projection()
+
+    generated = service._list_from_period_projection(
+        [projection, projection],
+        date_start=date(2026, 1, 5),
+        date_end=date(2026, 1, 5),
+        name="Courses semaine",
+    )
+
+    assert [warning.code for warning in generated.warnings] == ["missing_quantity"]
+    assert generated.warnings[0].status == "to_check"
+    assert generated.status == ShoppingListStatus.TO_CHECK

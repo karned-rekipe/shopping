@@ -23,11 +23,20 @@ class ShoppingProjectionAggregatedQuantity(BaseModel):
 class ShoppingProjectionLine(BaseModel):
     source_type: str
     source_uuid: UUID
+    routine_uuid: UUID | None = None
+    routine_label: str | None = None
+    occurrence_uuid: UUID | None = None
+    member_id: UUID | None = None
     slot_date: date | None = None
     slot_code: str | None = None
+    source_food_type: str | None = None
+    recipe_uuid: UUID | None = None
+    unit_quantity: float | None = Field(None, ge=0)
+    occurrence_count: int | None = Field(None, ge=1)
     scaled_quantity: float = Field(..., ge=0)
     unit: str
     scale_factor: float = Field(..., ge=0)
+    headcount: int | None = Field(None, ge=0)
 
 
 class ShoppingProjectionIngredient(BaseModel):
@@ -43,7 +52,10 @@ class ShoppingProjectionIngredient(BaseModel):
 
 class ShoppingProjectionWarning(BaseModel):
     code: str
+    status: str | None = None
     ingredient_uuid: UUID | None = None
+    routine_uuid: UUID | None = None
+    member_id: UUID | None = None
     details: str | None = None
 
 
