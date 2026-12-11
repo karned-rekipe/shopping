@@ -41,3 +41,5 @@ adapters:
 ```
 
 La génération depuis une période consomme la projection du calendrier meal-planner, pas uniquement les plans `confirmed`.
+
+Les lignes `source_type=member_routine` conservent dans la liste matérialisée la routine, le membre, l'occurrence, la date, le segment, la quantité unitaire, le nombre d'occurrences et la recette source. Les avertissements `to_check` liés à une quantité absente sont également conservés, y compris lors d'une génération par période ou d'un rafraîchissement.
