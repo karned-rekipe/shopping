@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "service": "shopping",
+  "default": "deny",
+  "operations": [
+    {
+      "operation_id": "purge_all_admin_purge_delete",
+      "method": "DELETE",
+      "path": "/admin/purge",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "admin:write",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "operation_id": "list_shopping_lists_v1_shopping_lists__get",
+      "method": "GET",
+      "path": "/v1/shopping-lists/",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "create_shopping_list_v1_shopping_lists__post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "create_from_meal_plan_v1_shopping_lists_from_meal_plan_post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/from-meal-plan",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "create_from_period_v1_shopping_lists_from_period_post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/from-period",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "delete_shopping_list_v1_shopping_lists__uuid__delete",
+      "method": "DELETE",
+      "path": "/v1/shopping-lists/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "get_shopping_list_v1_shopping_lists__uuid__get",
+      "method": "GET",
+      "path": "/v1/shopping-lists/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "patch_shopping_list_v1_shopping_lists__uuid__patch",
+      "method": "PATCH",
+      "path": "/v1/shopping-lists/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "update_shopping_list_v1_shopping_lists__uuid__put",
+      "method": "PUT",
+      "path": "/v1/shopping-lists/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "analyze_v1_shopping_lists__uuid__analysis_get",
+      "method": "GET",
+      "path": "/v1/shopping-lists/{uuid}/analysis",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "export_text_v1_shopping_lists__uuid__export_text_post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/{uuid}/export-text",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "add_item_v1_shopping_lists__uuid__items_post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/{uuid}/items",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "delete_item_v1_shopping_lists__uuid__items__item_uuid__delete",
+      "method": "DELETE",
+      "path": "/v1/shopping-lists/{uuid}/items/{item_uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "patch_item_v1_shopping_lists__uuid__items__item_uuid__patch",
+      "method": "PATCH",
+      "path": "/v1/shopping-lists/{uuid}/items/{item_uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "refresh_shopping_list_v1_shopping_lists__uuid__refresh_post",
+      "method": "POST",
+      "path": "/v1/shopping-lists/{uuid}/refresh",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "list_suppliers_v1_suppliers__get",
+      "method": "GET",
+      "path": "/v1/suppliers/",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "create_supplier_v1_suppliers__post",
+      "method": "POST",
+      "path": "/v1/suppliers/",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "delete_supplier_v1_suppliers__uuid__delete",
+      "method": "DELETE",
+      "path": "/v1/suppliers/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "get_supplier_v1_suppliers__uuid__get",
+      "method": "GET",
+      "path": "/v1/suppliers/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "content:read",
+      "roles": [
+        "admin",
+        "member",
+        "child",
+        "guest"
+      ]
+    },
+    {
+      "operation_id": "patch_supplier_v1_suppliers__uuid__patch",
+      "method": "PATCH",
+      "path": "/v1/suppliers/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    },
+    {
+      "operation_id": "update_supplier_v1_suppliers__uuid__put",
+      "method": "PUT",
+      "path": "/v1/suppliers/{uuid}",
+      "authentication": "bearer",
+      "tenant": "required",
+      "permission": "shopping:write",
+      "roles": [
+        "admin",
+        "member"
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@ Pour le contexte global du projet et les conventions transverses, voir `../AGENT
 - les projections (`ShoppingProjection`) — agrégation prête à imprimer / cocher ;
 - les fournisseurs (`Supplier`).
 
-Le service **consomme** `meal-planner/` via HTTP (adapter `adapters/output/http`) pour générer une liste à partir d'un plan de repas. Il **expose** ses entités via REST + MCP au frontend `gwel` et à l'agent `shopping-agent`.
+Le service **consomme** `meal-planner/` via MCP (adapter `adapters/output/mcp`) pour générer une liste à partir d'un plan de repas. Il **expose** ses entités via REST + MCP au frontend `gwel` et à l'agent `shopping-agent`.
 
 ## 2. Stack et ports
 
@@ -83,7 +83,7 @@ Identiques à `recipe/` et `meal-planner/` (`api`, `mcp_http`, `mcp_sse`, `all`)
 
 - Architecture hexagonale stricte. `domain/` ne dépend que de `arclith` + `pydantic`.
 - MongoDB est le seul adaptateur de production.
-- Les plans de repas ne sont **jamais dupliqués en base**. La liste de courses lit `meal-planner/` via HTTP au moment de la génération, puis matérialise un agrégat figé.
+- Les plans de repas ne sont **jamais dupliqués en base**. La liste de courses lit `meal-planner/` via MCP au moment de la génération, puis matérialise un agrégat figé.
 
 ### Règles spécifiques à ce repo
 
@@ -129,7 +129,7 @@ curl -fsS "http://127.0.0.1:8010/meal-planner/v1/" | jq '.[0:1]'
 3. `domain/models/shopping_projection.py` — agrégation prête à consommer.
 4. `domain/models/supplier.py`.
 5. `domain/ports/output/meal_plan_client.py` — contrat avec `meal-planner/`.
-6. `adapters/output/http/` — implémentation du client HTTP.
+6. `adapters/output/mcp/` — implémentation du client MCP vers Meal Planner.
 7. `application/services/` — services métier.
 8. `adapters/input/fastapi/register.py` + `adapters/input/fastmcp/register.py`.
 9. `infrastructure/container.py`.

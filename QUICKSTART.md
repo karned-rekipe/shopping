@@ -20,9 +20,9 @@ uv sync --group dev
 ## Lancement
 
 ```bash
-MEAL_PLANNER_BASE_URL=http://127.0.0.1:8010 MODE=api uv run python main.py
-MEAL_PLANNER_BASE_URL=http://127.0.0.1:8010 MODE=mcp_http uv run python main.py
-MEAL_PLANNER_BASE_URL=http://127.0.0.1:8010 MODE=all uv run python main.py
+MEAL_PLANNER_MCP_URL=http://127.0.0.1:8011/mcp MODE=api uv run python main.py
+MEAL_PLANNER_MCP_URL=http://127.0.0.1:8011/mcp MODE=mcp_http uv run python main.py
+MEAL_PLANNER_MCP_URL=http://127.0.0.1:8011/mcp MODE=all uv run python main.py
 ```
 
 ## Configuration

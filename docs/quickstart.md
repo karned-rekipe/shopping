@@ -31,14 +31,20 @@ uv sync
 ### API (FastAPI)
 
 ```bash
-uv run python main_api.py
+MEAL_PLANNER_MCP_URL=http://127.0.0.1:8011/mcp uv run python main_api.py
 ```
 
 ### MCP — SSE
 
 ```bash
-uv run python main_mcp_sse.py
+MEAL_PLANNER_MCP_URL=http://127.0.0.1:8011/mcp uv run python main_mcp_sse.py
 ```
+
+Depuis la migration multitenant, l'intégration Planning passe exclusivement par
+MCP. Remplacer l'ancienne variable `MEAL_PLANNER_BASE_URL` par
+`MEAL_PLANNER_MCP_URL`, avec l'URL complète du endpoint MCP. Sans cette variable,
+Shopping démarre volontairement avec le client statique et les générations
+depuis un plan ou une période sont indisponibles.
 
 ## Secrets et Vault
 

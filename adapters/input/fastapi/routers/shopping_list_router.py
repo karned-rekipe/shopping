@@ -4,7 +4,10 @@ from uuid import UUID as StdUUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from uuid6 import UUID
 
-from adapters.input.fastapi.dependencies import _is_auth_disabled, inject_tenant_uri, require_auth
+from adapters.input.fastapi.dependencies import (
+    inject_tenant_uri,
+    require_auth,
+)
 from adapters.input.schemas.shopping_list_schema import (
     ShoppingItemCreateSchema,
     ShoppingItemPatchSchema,
@@ -53,13 +56,55 @@ class ShoppingListRouter:
         self._register_routes()
 
     def _register_routes(self) -> None:
-        self.router.add_api_route("/", self.create_shopping_list, methods=["POST"], response_model=ApiResponse[ShoppingListCreatedSchema], status_code=201)
-        self.router.add_api_route("/", self.list_shopping_lists, methods=["GET"], response_model=PaginatedResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/from-meal-plan", self.create_from_meal_plan, methods=["POST"], response_model=ApiResponse[ShoppingListSchema], status_code=201)
-        self.router.add_api_route("/from-period", self.create_from_period, methods=["POST"], response_model=ApiResponse[ShoppingListSchema], status_code=201)
-        self.router.add_api_route("/{uuid}", self.get_shopping_list, methods=["GET"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.update_shopping_list, methods=["PUT"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.patch_shopping_list, methods=["PATCH"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
+        self.router.add_api_route(
+            "/",
+            self.create_shopping_list,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListCreatedSchema],
+            status_code=201,
+        )
+        self.router.add_api_route(
+            "/",
+            self.list_shopping_lists,
+            methods=["GET"],
+            response_model=PaginatedResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/from-meal-plan",
+            self.create_from_meal_plan,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=201,
+        )
+        self.router.add_api_route(
+            "/from-period",
+            self.create_from_period,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=201,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.get_shopping_list,
+            methods=["GET"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.update_shopping_list,
+            methods=["PUT"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.patch_shopping_list,
+            methods=["PATCH"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
         self.router.add_api_route(
             "/{uuid}",
             self.delete_shopping_list,
@@ -67,12 +112,48 @@ class ShoppingListRouter:
             status_code=204,
             dependencies=[Depends(require_auth)],
         )
-        self.router.add_api_route("/{uuid}/refresh", self.refresh_shopping_list, methods=["POST"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}/items", self.add_item, methods=["POST"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}/items/{item_uuid}", self.patch_item, methods=["PATCH"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}/items/{item_uuid}", self.delete_item, methods=["DELETE"], response_model=ApiResponse[ShoppingListSchema], status_code=200)
-        self.router.add_api_route("/{uuid}/export-text", self.export_text, methods=["POST"], response_model=ApiResponse[ShoppingListExportResultSchema], status_code=200)
-        self.router.add_api_route("/{uuid}/analysis", self.analyze, methods=["GET"], response_model=ApiResponse[ShoppingListAnalysisSchema], status_code=200)
+        self.router.add_api_route(
+            "/{uuid}/refresh",
+            self.refresh_shopping_list,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}/items",
+            self.add_item,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}/items/{item_uuid}",
+            self.patch_item,
+            methods=["PATCH"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}/items/{item_uuid}",
+            self.delete_item,
+            methods=["DELETE"],
+            response_model=ApiResponse[ShoppingListSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}/export-text",
+            self.export_text,
+            methods=["POST"],
+            response_model=ApiResponse[ShoppingListExportResultSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}/analysis",
+            self.analyze,
+            methods=["GET"],
+            response_model=ApiResponse[ShoppingListAnalysisSchema],
+            status_code=200,
+        )
 
     @staticmethod
     def _to_uuid6(uuid: StdUUID) -> UUID:
@@ -85,7 +166,9 @@ class ShoppingListRouter:
         request: Request,
         duration_ms: Annotated[float, Depends(get_duration_ms)],
     ) -> ApiResponse[ShoppingListCreatedSchema]:
-        result = await self._service.create(shopping_list_create_payload_to_domain(payload))
+        result = await self._service.create(
+            shopping_list_create_payload_to_domain(payload)
+        )
         location = f"{request.url.path.rstrip('/')}/{result.uuid}"
         response.headers["Location"] = location
         response.headers["ETag"] = self._etag(result.version)
@@ -99,13 +182,11 @@ class ShoppingListRouter:
         payload: ShoppingListFromMealPlanSchema,
         response: Response,
         duration_ms: Annotated[float, Depends(get_duration_ms)],
-        tenant_uri: Annotated[str | None, Header(alias="X-Tenant-URI")] = None,
     ) -> ApiResponse[ShoppingListSchema]:
         try:
             result = await self._service.generate_from_meal_plan(
                 payload.meal_plan_uuid,
                 name=payload.name,
-                tenant_uri=tenant_uri if _is_auth_disabled() else None,
             )
         except (MealPlanIntegrationError, MealPlanNotConfirmed) as exc:
             raise self._to_http_exception(exc) from exc
@@ -121,14 +202,12 @@ class ShoppingListRouter:
         payload: ShoppingListFromPeriodSchema,
         response: Response,
         duration_ms: Annotated[float, Depends(get_duration_ms)],
-        tenant_uri: Annotated[str | None, Header(alias="X-Tenant-URI")] = None,
     ) -> ApiResponse[ShoppingListSchema]:
         try:
             result = await self._service.generate_from_period(
                 payload.date_start,
                 payload.date_end,
                 name=payload.name,
-                tenant_uri=tenant_uri if _is_auth_disabled() else None,
             )
         except (MealPlanIntegrationError, NoConfirmedMealPlanForPeriod) as exc:
             raise self._to_http_exception(exc) from exc
@@ -163,10 +242,15 @@ class ShoppingListRouter:
         name: str | None = Query(None, min_length=1),
     ) -> PaginatedResponse[ShoppingListSchema]:
         offset = (page - 1) * per_page
-        items, total = await self._service.find_page_filtered(name=name, offset=offset, limit=per_page)
+        items, total = await self._service.find_page_filtered(
+            name=name, offset=offset, limit=per_page
+        )
         response.headers["X-Total-Count"] = str(total)
         return paginated_response(
-            data=[ShoppingListSchema.model_validate(item, from_attributes=True) for item in items],
+            data=[
+                ShoppingListSchema.model_validate(item, from_attributes=True)
+                for item in items
+            ],
             total=total,
             page=page,
             per_page=per_page,
@@ -233,7 +317,9 @@ class ShoppingListRouter:
     ) -> None:
         expected_version = self._parse_if_match(if_match)
         try:
-            await self._service.delete_with_expected(self._to_uuid6(uuid), expected_version)
+            await self._service.delete_with_expected(
+                self._to_uuid6(uuid), expected_version
+            )
         except (ShoppingListNotFound, VersionConflict) as exc:
             raise self._to_http_exception(exc) from exc
 
@@ -243,16 +329,19 @@ class ShoppingListRouter:
         response: Response,
         duration_ms: Annotated[float, Depends(get_duration_ms)],
         if_match: Annotated[str | None, Header(alias="If-Match")] = None,
-        tenant_uri: Annotated[str | None, Header(alias="X-Tenant-URI")] = None,
     ) -> ApiResponse[ShoppingListSchema]:
         expected_version = self._parse_if_match(if_match)
         try:
             result = await self._service.refresh_from_meal_plan(
                 self._to_uuid6(uuid),
                 expected_version,
-                tenant_uri if _is_auth_disabled() else None,
             )
-        except (ShoppingListNotFound, VersionConflict, MealPlanIntegrationError, ValueError) as exc:
+        except (
+            ShoppingListNotFound,
+            VersionConflict,
+            MealPlanIntegrationError,
+            ValueError,
+        ) as exc:
             raise self._to_http_exception(exc) from exc
         response.headers["ETag"] = self._etag(result.version)
         return success_response(
@@ -270,7 +359,9 @@ class ShoppingListRouter:
     ) -> ApiResponse[ShoppingListSchema]:
         expected_version = self._parse_if_match(if_match)
         try:
-            result = await self._service.add_manual_item(self._to_uuid6(uuid), payload.to_domain(), expected_version)
+            result = await self._service.add_manual_item(
+                self._to_uuid6(uuid), payload.to_domain(), expected_version
+            )
         except (ShoppingListNotFound, VersionConflict) as exc:
             raise self._to_http_exception(exc) from exc
         response.headers["ETag"] = self._etag(result.version)
@@ -314,7 +405,9 @@ class ShoppingListRouter:
     ) -> ApiResponse[ShoppingListSchema]:
         expected_version = self._parse_if_match(if_match)
         try:
-            result = await self._service.remove_item(self._to_uuid6(uuid), item_uuid, expected_version)
+            result = await self._service.remove_item(
+                self._to_uuid6(uuid), item_uuid, expected_version
+            )
         except (ShoppingListNotFound, ShoppingItemNotFound, VersionConflict) as exc:
             raise self._to_http_exception(exc) from exc
         response.headers["ETag"] = self._etag(result.version)
@@ -380,6 +473,14 @@ class ShoppingListRouter:
             return HTTPException(status_code=404, detail=str(exc))
         if isinstance(exc, VersionConflict):
             return HTTPException(status_code=412, detail=str(exc))
-        if isinstance(exc, (MealPlanIntegrationError, MealPlanNotConfirmed, NoConfirmedMealPlanForPeriod, ValueError)):
+        if isinstance(
+            exc,
+            (
+                MealPlanIntegrationError,
+                MealPlanNotConfirmed,
+                NoConfirmedMealPlanForPeriod,
+                ValueError,
+            ),
+        ):
             return HTTPException(status_code=422, detail=str(exc))
         return HTTPException(status_code=500, detail="Unexpected shopping error")

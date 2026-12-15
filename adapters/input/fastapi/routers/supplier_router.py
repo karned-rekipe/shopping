@@ -30,16 +30,52 @@ class SupplierRouter:
     def __init__(self, service: SupplierService, logger: Logger) -> None:
         self._service = service
         self._logger = logger
-        self.router = APIRouter(prefix="/v1/suppliers", tags=["suppliers"], dependencies=[Depends(inject_tenant_uri)])
+        self.router = APIRouter(
+            prefix="/v1/suppliers",
+            tags=["suppliers"],
+            dependencies=[Depends(inject_tenant_uri)],
+        )
         self._register_routes()
 
     def _register_routes(self) -> None:
-        self.router.add_api_route("/", self.create_supplier, methods=["POST"], response_model=ApiResponse[SupplierCreatedSchema], status_code=201)
-        self.router.add_api_route("/", self.list_suppliers, methods=["GET"], response_model=PaginatedResponse[SupplierSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.get_supplier, methods=["GET"], response_model=ApiResponse[SupplierSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.update_supplier, methods=["PUT"], response_model=ApiResponse[SupplierSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.patch_supplier, methods=["PATCH"], response_model=ApiResponse[SupplierSchema], status_code=200)
-        self.router.add_api_route("/{uuid}", self.delete_supplier, methods=["DELETE"], status_code=204)
+        self.router.add_api_route(
+            "/",
+            self.create_supplier,
+            methods=["POST"],
+            response_model=ApiResponse[SupplierCreatedSchema],
+            status_code=201,
+        )
+        self.router.add_api_route(
+            "/",
+            self.list_suppliers,
+            methods=["GET"],
+            response_model=PaginatedResponse[SupplierSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.get_supplier,
+            methods=["GET"],
+            response_model=ApiResponse[SupplierSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.update_supplier,
+            methods=["PUT"],
+            response_model=ApiResponse[SupplierSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}",
+            self.patch_supplier,
+            methods=["PATCH"],
+            response_model=ApiResponse[SupplierSchema],
+            status_code=200,
+        )
+        self.router.add_api_route(
+            "/{uuid}", self.delete_supplier, methods=["DELETE"], status_code=204
+        )
 
     @staticmethod
     def _to_uuid6(uuid: StdUUID) -> UUID:
@@ -55,7 +91,10 @@ class SupplierRouter:
         result = await self._service.create(supplier_create_payload_to_domain(payload))
         response.headers["Location"] = f"{request.url.path.rstrip('/')}/{result.uuid}"
         response.headers["ETag"] = self._etag(result.version)
-        return success_response(SupplierCreatedSchema(uuid=result.uuid), metadata=ResponseMetadata(duration_ms=int(duration_ms)))
+        return success_response(
+            SupplierCreatedSchema(uuid=result.uuid),
+            metadata=ResponseMetadata(duration_ms=int(duration_ms)),
+        )
 
     async def get_supplier(
         self,
@@ -67,7 +106,10 @@ class SupplierRouter:
         if result is None:
             raise HTTPException(status_code=404, detail="Supplier not found")
         response.headers["ETag"] = self._etag(result.version)
-        return success_response(SupplierSchema.model_validate(result, from_attributes=True), metadata=ResponseMetadata(duration_ms=int(duration_ms)))
+        return success_response(
+            SupplierSchema.model_validate(result, from_attributes=True),
+            metadata=ResponseMetadata(duration_ms=int(duration_ms)),
+        )
 
     async def list_suppliers(
         self,
@@ -78,10 +120,15 @@ class SupplierRouter:
         name: str | None = Query(None, min_length=1),
     ) -> PaginatedResponse[SupplierSchema]:
         offset = (page - 1) * per_page
-        items, total = await self._service.find_page_filtered(name=name, offset=offset, limit=per_page)
+        items, total = await self._service.find_page_filtered(
+            name=name, offset=offset, limit=per_page
+        )
         response.headers["X-Total-Count"] = str(total)
         return paginated_response(
-            data=[SupplierSchema.model_validate(item, from_attributes=True) for item in items],
+            data=[
+                SupplierSchema.model_validate(item, from_attributes=True)
+                for item in items
+            ],
             total=total,
             page=page,
             per_page=per_page,
@@ -101,10 +148,18 @@ class SupplierRouter:
         if existing is None:
             raise HTTPException(status_code=404, detail="Supplier not found")
         if existing.version != expected_version:
-            raise HTTPException(status_code=412, detail=f"expected version {expected_version}, current version {existing.version}")
-        result = await self._service.update(supplier_update_payload_to_domain(existing, payload))
+            raise HTTPException(
+                status_code=412,
+                detail=f"expected version {expected_version}, current version {existing.version}",
+            )
+        result = await self._service.update(
+            supplier_update_payload_to_domain(existing, payload)
+        )
         response.headers["ETag"] = self._etag(result.version)
-        return success_response(SupplierSchema.model_validate(result, from_attributes=True), metadata=ResponseMetadata(duration_ms=int(duration_ms)))
+        return success_response(
+            SupplierSchema.model_validate(result, from_attributes=True),
+            metadata=ResponseMetadata(duration_ms=int(duration_ms)),
+        )
 
     async def patch_supplier(
         self,
@@ -119,10 +174,18 @@ class SupplierRouter:
         if existing is None:
             raise HTTPException(status_code=404, detail="Supplier not found")
         if existing.version != expected_version:
-            raise HTTPException(status_code=412, detail=f"expected version {expected_version}, current version {existing.version}")
-        result = await self._service.update(existing.model_copy(update=payload.model_dump(exclude_unset=True)))
+            raise HTTPException(
+                status_code=412,
+                detail=f"expected version {expected_version}, current version {existing.version}",
+            )
+        result = await self._service.update(
+            existing.model_copy(update=payload.model_dump(exclude_unset=True))
+        )
         response.headers["ETag"] = self._etag(result.version)
-        return success_response(SupplierSchema.model_validate(result, from_attributes=True), metadata=ResponseMetadata(duration_ms=int(duration_ms)))
+        return success_response(
+            SupplierSchema.model_validate(result, from_attributes=True),
+            metadata=ResponseMetadata(duration_ms=int(duration_ms)),
+        )
 
     async def delete_supplier(
         self,
@@ -134,7 +197,10 @@ class SupplierRouter:
         if existing is None:
             raise HTTPException(status_code=404, detail="Supplier not found")
         if existing.version != expected_version:
-            raise HTTPException(status_code=412, detail=f"expected version {expected_version}, current version {existing.version}")
+            raise HTTPException(
+                status_code=412,
+                detail=f"expected version {expected_version}, current version {existing.version}",
+            )
         await self._service.delete(existing.uuid)
 
     @staticmethod

@@ -20,7 +20,10 @@ def service(repo, logger):
 
 @pytest.fixture
 async def client(service, logger, mcp_app):
-    with patch("adapters.input.fastmcp.prompts.shopping_list_prompts.inject_tenant_uri", new=AsyncMock()):
+    with patch(
+        "adapters.input.fastmcp.prompts.shopping_list_prompts.inject_tenant_uri",
+        new=AsyncMock(),
+    ):
         ShoppingListPrompts(service, logger, mcp_app)
         async with fastmcp.Client(mcp_app) as c:
             yield c
@@ -32,8 +35,11 @@ def _text(result) -> str:
 
 # --- check_duplicate ---
 
+
 async def test_check_duplicate_contains_name(client):
-    result = await client.get_prompt("check_duplicate", {"shopping_list_name": "Farine"})
+    result = await client.get_prompt(
+        "check_duplicate", {"shopping_list_name": "Farine"}
+    )
     assert "Farine" in _text(result)
 
 
@@ -43,6 +49,7 @@ async def test_check_duplicate_mentions_list_tool(client):
 
 
 # --- explore_shopping_lists ---
+
 
 async def test_explore_empty_catalog(client):
     result = await client.get_prompt("explore_shopping_lists", {})
@@ -66,6 +73,7 @@ async def test_explore_shows_total_count(client, service):
 
 
 # --- mcp_help ---
+
 
 async def test_mcp_help_lists_tools(client):
     text = _text(await client.get_prompt("mcp_help", {}))

@@ -14,7 +14,9 @@ _RECENT_LIMIT = 10
 
 
 class ShoppingListResources:
-    def __init__(self, service: ShoppingListService, logger: Logger, mcp: fastmcp.FastMCP) -> None:
+    def __init__(
+        self, service: ShoppingListService, logger: Logger, mcp: fastmcp.FastMCP
+    ) -> None:
         self._service = service
         self._logger = logger
         self._mcp = mcp
@@ -35,15 +37,27 @@ class ShoppingListResources:
             await inject_tenant_uri(ctx)
             items = await service.find_all()
             sample = sorted(items, key=lambda i: i.created_at)[:_SAMPLE_LIMIT]
-            return json.dumps([ShoppingListSchema.model_validate(i).model_dump(mode="json") for i in sample])
+            return json.dumps(
+                [
+                    ShoppingListSchema.model_validate(i).model_dump(mode="json")
+                    for i in sample
+                ]
+            )
 
         @self._mcp.resource("resource://shopping-lists/recent")
         async def recent_shopping_lists_resource(ctx: fastmcp.Context) -> str:
             """Last 10 shopping lists by creation date, newest first."""
             await inject_tenant_uri(ctx)
             items = await service.find_all()
-            recent = sorted(items, key=lambda i: i.created_at, reverse=True)[:_RECENT_LIMIT]
-            return json.dumps([ShoppingListSchema.model_validate(i).model_dump(mode="json") for i in recent])
+            recent = sorted(items, key=lambda i: i.created_at, reverse=True)[
+                :_RECENT_LIMIT
+            ]
+            return json.dumps(
+                [
+                    ShoppingListSchema.model_validate(i).model_dump(mode="json")
+                    for i in recent
+                ]
+            )
 
         @self._mcp.resource("resource://shopping-list/{uuid}")
         async def get_shopping_list_resource(uuid: str, ctx: fastmcp.Context) -> str:
@@ -53,4 +67,6 @@ class ShoppingListResources:
             if result is None:
                 logger.warning("⚠️ ShoppingList not found via MCP resource", uuid=uuid)
                 return json.dumps(None)
-            return json.dumps(ShoppingListSchema.model_validate(result).model_dump(mode="json"))
+            return json.dumps(
+                ShoppingListSchema.model_validate(result).model_dump(mode="json")
+            )
