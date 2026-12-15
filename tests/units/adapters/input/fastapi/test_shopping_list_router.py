@@ -23,23 +23,27 @@ class FakeMealPlanClient(MealPlanClient):
         self.status = status
         self.tomato_quantity = 300.0
 
-    async def get_meal_plan(self, meal_plan_uuid: UUID, tenant_uri: str | None = None) -> dict[str, object]:
-        return {"uuid": str(meal_plan_uuid), "name": "Semaine test", "status": self.status}
+    async def get_meal_plan(self, meal_plan_uuid: UUID) -> dict[str, object]:
+        return {
+            "uuid": str(meal_plan_uuid),
+            "name": "Semaine test",
+            "status": self.status,
+        }
 
     async def list_confirmed_meal_plans(
         self,
         date_start: date,
         date_end: date,
-        tenant_uri: str | None = None,
     ) -> list[dict[str, object]]:
         if self.status != "confirmed":
             return []
-        return [{"uuid": str(MEAL_PLAN_UUID), "name": "Semaine test", "status": "confirmed"}]
+        return [
+            {"uuid": str(MEAL_PLAN_UUID), "name": "Semaine test", "status": "confirmed"}
+        ]
 
     async def get_shopping_projection(
         self,
         meal_plan_uuid: UUID,
-        tenant_uri: str | None = None,
     ) -> ShoppingProjection:
         return self._projection(meal_plan_uuid)
 
@@ -47,7 +51,6 @@ class FakeMealPlanClient(MealPlanClient):
         self,
         date_start: date,
         date_end: date,
-        tenant_uri: str | None = None,
     ) -> ShoppingProjection:
         return self._projection(MEAL_PLAN_UUID)
 
@@ -57,7 +60,11 @@ class FakeMealPlanClient(MealPlanClient):
                 "meal_plan_uuid": str(meal_plan_uuid),
                 "period": {"start": "2026-04-27", "end": "2026-05-03"},
                 "generated_at": datetime.now(timezone.utc).isoformat(),
-                "totals": {"headcount_days": 8, "ingredients_count": 3, "groups_count": 2},
+                "totals": {
+                    "headcount_days": 8,
+                    "ingredients_count": 3,
+                    "groups_count": 2,
+                },
                 "ingredients": [
                     {
                         "ingredient_uuid": str(TOMATO_UUID),
@@ -141,7 +148,9 @@ def app(service, logger):
 
 @pytest.fixture
 async def client(app):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as c:
         yield c
 
 
@@ -169,13 +178,17 @@ async def test_get_found(client, created):
 
 
 async def test_get_not_found(client):
-    response = await client.get("/v1/shopping-lists/01951234-5678-7abc-def0-000000000000")
+    response = await client.get(
+        "/v1/shopping-lists/01951234-5678-7abc-def0-000000000000"
+    )
     assert response.status_code == 404
 
 
 async def test_update_requires_if_match(client, created):
     data, _ = created
-    response = await client.put(f"/v1/shopping-lists/{data['uuid']}", json=_payload(name="Nouveau nom"))
+    response = await client.put(
+        f"/v1/shopping-lists/{data['uuid']}", json=_payload(name="Nouveau nom")
+    )
     assert response.status_code == 412
 
 
@@ -204,7 +217,9 @@ async def test_patch_updates_status(client, created):
 
 async def test_delete_hides_from_get(client, created):
     data, etag = created
-    response = await client.delete(f"/v1/shopping-lists/{data['uuid']}", headers={"If-Match": etag})
+    response = await client.delete(
+        f"/v1/shopping-lists/{data['uuid']}", headers={"If-Match": etag}
+    )
     assert response.status_code == 204
     response = await client.get(f"/v1/shopping-lists/{data['uuid']}")
     assert response.status_code == 404
@@ -263,7 +278,9 @@ async def test_create_from_period_generates_period_list(client):
     assert len(data["items"]) == 3
 
 
-async def test_create_from_period_uses_planning_calendar_even_when_plan_is_draft(client, meal_plan_client):
+async def test_create_from_period_uses_planning_calendar_even_when_plan_is_draft(
+    client, meal_plan_client
+):
     meal_plan_client.status = "draft"
     response = await client.post(
         "/v1/shopping-lists/from-period",
@@ -281,14 +298,22 @@ async def test_create_from_period_filters_outside_slot_lines(client):
     )
     data = response.json()["data"]
     assert response.status_code == 201
-    assert all(item["name"] != "Tomates" or item["unit"] != "g" for item in data["items"])
+    assert all(
+        item["name"] != "Tomates" or item["unit"] != "g" for item in data["items"]
+    )
 
 
 async def test_add_manual_item(client, created):
     data, etag = created
     response = await client.post(
         f"/v1/shopping-lists/{data['uuid']}/items",
-        json={"ingredient_uuid": str(PASTA_UUID), "name": "Torchons", "quantity": 2, "unit": "piece", "rayon": "Maison"},
+        json={
+            "ingredient_uuid": str(PASTA_UUID),
+            "name": "Torchons",
+            "quantity": 2,
+            "unit": "piece",
+            "rayon": "Maison",
+        },
         headers={"If-Match": etag},
     )
     item = response.json()["data"]["items"][0]
@@ -303,7 +328,11 @@ async def test_projection_supplier_is_applied_to_generated_item(client):
         "/v1/shopping-lists/from-meal-plan",
         json={"meal_plan_uuid": str(MEAL_PLAN_UUID)},
     )
-    item = next(item for item in response.json()["data"]["items"] if item["name"] == "Tomates" and item["unit"] == "g")
+    item = next(
+        item
+        for item in response.json()["data"]["items"]
+        if item["name"] == "Tomates" and item["unit"] == "g"
+    )
     assert item["supplier_uuid"] == str(SUPPLIER_UUID)
 
 
@@ -347,7 +376,10 @@ async def test_refresh_preserves_checked_and_manual_items(client, meal_plan_clie
     )
     items = refreshed.json()["data"]["items"]
     assert any(item["name"] == "Éponges" and item["manual"] for item in items)
-    assert any(item["uuid"] == first_uuid and item["checked"] and item["quantity"] == 450.0 for item in items)
+    assert any(
+        item["uuid"] == first_uuid and item["checked"] and item["quantity"] == 450.0
+        for item in items
+    )
 
 
 async def test_export_text_can_exclude_checked(client):
@@ -377,7 +409,9 @@ async def test_analysis_reports_warnings(client):
         "/v1/shopping-lists/from-meal-plan",
         json={"meal_plan_uuid": str(MEAL_PLAN_UUID)},
     )
-    response = await client.get(f"/v1/shopping-lists/{generated.json()['data']['uuid']}/analysis")
+    response = await client.get(
+        f"/v1/shopping-lists/{generated.json()['data']['uuid']}/analysis"
+    )
     assert response.json()["data"]["warnings"][0]["code"] == "unit_mismatch"
 
 

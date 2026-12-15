@@ -65,7 +65,7 @@ MODE=mcp_http uv run python main.py
 
 2. Étendre le port `domain/ports/output/meal_plan_client.py`.
 
-3. Mettre à jour `adapters/output/http/`.
+3. Mettre à jour `adapters/output/mcp/`.
 
 4. Mettre à jour les stubs mémoire utilisés en tests.
 

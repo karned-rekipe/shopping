@@ -5,7 +5,7 @@ import fastmcp
 from pydantic import Field
 from uuid6 import UUID
 
-from adapters.input.fastmcp.dependencies import inject_tenant_uri, require_auth_mcp
+from adapters.input.fastmcp.dependencies import inject_tenant_uri
 from adapters.input.schemas.supplier_schema import SupplierSchema
 from application.services.supplier_service import SupplierService
 from arclith.domain.ports.logger import Logger
@@ -14,7 +14,9 @@ from arclith.domain.ports.logger import Logger
 class SupplierMCP:
     """Register read-only supplier catalogue tools."""
 
-    def __init__(self, service: SupplierService, logger: Logger, mcp: fastmcp.FastMCP) -> None:
+    def __init__(
+        self, service: SupplierService, logger: Logger, mcp: fastmcp.FastMCP
+    ) -> None:
         self._service = service
         self._logger = logger
         self._mcp = mcp
@@ -46,7 +48,11 @@ class SupplierMCP:
             ] = None,
             offset: Annotated[
                 int,
-                Field(default=0, ge=0, description="Nombre de fournisseurs correspondants à ignorer."),
+                Field(
+                    default=0,
+                    ge=0,
+                    description="Nombre de fournisseurs correspondants à ignorer.",
+                ),
             ] = 0,
             limit: Annotated[
                 int,
@@ -65,7 +71,6 @@ class SupplierMCP:
             returns every matching candidate with its exact UUID. An empty ``items``
             array with ``total: 0`` is a successful search with no match.
             """
-            await require_auth_mcp(ctx)
             await inject_tenant_uri(ctx)
             normalized_name = name.strip() if name is not None else None
             if name is not None and not normalized_name:
@@ -84,7 +89,10 @@ class SupplierMCP:
                 limit=limit,
             )
             return {
-                "items": [SupplierSchema.model_validate(item).model_dump(mode="json") for item in items],
+                "items": [
+                    SupplierSchema.model_validate(item).model_dump(mode="json")
+                    for item in items
+                ],
                 "total": total,
                 "offset": offset,
                 "limit": limit,
@@ -108,7 +116,6 @@ class SupplierMCP:
             Example: ``{"uuid": "01951234-5678-7abc-def0-123456789abc"}``.
             A missing or soft-deleted supplier raises an explicit not-found error.
             """
-            await require_auth_mcp(ctx)
             await inject_tenant_uri(ctx)
             result = await service.read(to_uuid6(StdUUID(uuid)))
             if result is None:

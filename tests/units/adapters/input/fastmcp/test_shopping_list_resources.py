@@ -22,7 +22,10 @@ def service(repo, logger):
 
 @pytest.fixture
 async def client(service, logger, mcp_app):
-    with patch("adapters.input.fastmcp.resources.shopping_list_resources.inject_tenant_uri", new=AsyncMock()):
+    with patch(
+        "adapters.input.fastmcp.resources.shopping_list_resources.inject_tenant_uri",
+        new=AsyncMock(),
+    ):
         ShoppingListResources(service, logger, mcp_app)
         async with fastmcp.Client(mcp_app) as c:
             yield c
@@ -33,6 +36,7 @@ def _json(result: list) -> list | dict | None:
 
 
 # --- resource://shopping-lists/sample ---
+
 
 async def test_sample_empty(client):
     result = await client.read_resource("resource://shopping-lists/sample")
@@ -58,6 +62,7 @@ async def test_sample_is_oldest_first(client, service):
 
 # --- resource://shopping-lists/recent ---
 
+
 async def test_recent_empty(client):
     result = await client.read_resource("resource://shopping-lists/recent")
     assert _json(result) == []
@@ -82,6 +87,7 @@ async def test_recent_is_newest_first(client, service):
 
 # --- resource://shopping-list/{uuid} ---
 
+
 async def test_get_resource_found(client, service):
     item = await service.create(ShoppingList(name="Sel"))
     result = await client.read_resource(f"resource://shopping-list/{item.uuid}")
@@ -91,5 +97,7 @@ async def test_get_resource_found(client, service):
 
 
 async def test_get_resource_not_found_returns_null(client):
-    result = await client.read_resource("resource://shopping-list/01951234-5678-7abc-def0-000000000000")
+    result = await client.read_resource(
+        "resource://shopping-list/01951234-5678-7abc-def0-000000000000"
+    )
     assert _json(result) is None

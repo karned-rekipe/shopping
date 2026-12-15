@@ -12,8 +12,16 @@ from domain.exceptions import (
     VersionConflict,
 )
 from domain.models.enums import ShoppingListStatus, ShoppingWarningCode
-from domain.models.shopping_list import ShoppingItem, ShoppingList, ShoppingListWarning, ShoppingSourceLine
-from domain.models.shopping_projection import ShoppingProjection, ShoppingProjectionIngredient
+from domain.models.shopping_list import (
+    ShoppingItem,
+    ShoppingList,
+    ShoppingListWarning,
+    ShoppingSourceLine,
+)
+from domain.models.shopping_projection import (
+    ShoppingProjection,
+    ShoppingProjectionIngredient,
+)
 from domain.ports.output.meal_plan_client import MealPlanClient
 from domain.ports.output.shopping_list_repository import ShoppingListRepository
 from domain.unit_conversion import canonicalize_quantity
@@ -29,7 +37,10 @@ def _matches_item_filters(
 ) -> bool:
     if wanted is not None and item.uuid not in wanted:
         return False
-    if normalized_rayon is not None and (item.rayon or "").casefold() != normalized_rayon:
+    if (
+        normalized_rayon is not None
+        and (item.rayon or "").casefold() != normalized_rayon
+    ):
         return False
     if supplier_uuid is not None and item.supplier_uuid != supplier_uuid:
         return False
@@ -67,16 +78,21 @@ class ShoppingListService(BaseService[ShoppingList]):
         self,
         meal_plan_uuid: StdUUID,
         name: str | None = None,
-        tenant_uri: str | None = None,
     ) -> ShoppingList:
         if self._meal_plan_client is None:
             raise RuntimeError("MealPlanClient is required to generate a shopping list")
-        meal_plan = await self._meal_plan_client.get_meal_plan(meal_plan_uuid, tenant_uri)
+        meal_plan = await self._meal_plan_client.get_meal_plan(meal_plan_uuid)
         status = meal_plan.get("status")
         if status != "confirmed":
-            raise MealPlanNotConfirmed(meal_plan_uuid, str(status) if status is not None else None)
-        projection = await self._meal_plan_client.get_shopping_projection(meal_plan_uuid, tenant_uri)
-        generated = self._list_from_projection(projection, name=name or self._default_name(meal_plan, projection))
+            raise MealPlanNotConfirmed(
+                meal_plan_uuid, str(status) if status is not None else None
+            )
+        projection = await self._meal_plan_client.get_shopping_projection(
+            meal_plan_uuid
+        )
+        generated = self._list_from_projection(
+            projection, name=name or self._default_name(meal_plan, projection)
+        )
         return await self.create(generated)
 
     async def generate_from_period(
@@ -84,11 +100,13 @@ class ShoppingListService(BaseService[ShoppingList]):
         date_start: date,
         date_end: date,
         name: str | None = None,
-        tenant_uri: str | None = None,
     ) -> ShoppingList:
         if self._meal_plan_client is None:
             raise RuntimeError("MealPlanClient is required to generate a shopping list")
-        projection = await self._meal_plan_client.get_calendar_shopping_projection(date_start, date_end, tenant_uri)
+        projection = await self._meal_plan_client.get_calendar_shopping_projection(
+            date_start,
+            date_end,
+        )
         generated = self._list_from_period_projection(
             [projection],
             date_start=date_start,
@@ -101,22 +119,29 @@ class ShoppingListService(BaseService[ShoppingList]):
         self,
         uuid: UUID,
         expected_version: int,
-        tenant_uri: str | None = None,
     ) -> ShoppingList:
         existing = await self._get_existing(uuid)
         self._assert_version(existing, expected_version)
         if self._meal_plan_client is None:
             raise RuntimeError("MealPlanClient is required to refresh a shopping list")
         if existing.meal_plan_uuid is not None:
-            projection = await self._meal_plan_client.get_shopping_projection(existing.meal_plan_uuid, tenant_uri)
+            projection = await self._meal_plan_client.get_shopping_projection(
+                existing.meal_plan_uuid
+            )
             regenerated = self._list_from_projection(projection, name=existing.name)
         elif existing.period_start is not None and existing.period_end is not None:
-            regenerated = await self._build_period_list(existing.period_start, existing.period_end, existing.name, tenant_uri)
+            regenerated = await self._build_period_list(
+                existing.period_start,
+                existing.period_end,
+                existing.name,
+            )
         else:
             raise ValueError("Shopping list is not linked to a meal plan or period")
         return await self._merge_refresh(existing, regenerated)
 
-    async def _merge_refresh(self, existing: ShoppingList, regenerated: ShoppingList) -> ShoppingList:
+    async def _merge_refresh(
+        self, existing: ShoppingList, regenerated: ShoppingList
+    ) -> ShoppingList:
         previous_by_key: dict[str, list[ShoppingItem]] = {}
         for item in existing.items:
             if item.manual or item.ingredient_uuid is None:
@@ -131,12 +156,25 @@ class ShoppingListService(BaseService[ShoppingList]):
                 item = item.model_copy(
                     update={
                         "uuid": previous.uuid,
-                        "checked": all(candidate.checked for candidate in previous_items),
+                        "checked": all(
+                            candidate.checked for candidate in previous_items
+                        ),
                         "supplier_uuid": next(
-                            (candidate.supplier_uuid for candidate in previous_items if candidate.supplier_uuid is not None),
+                            (
+                                candidate.supplier_uuid
+                                for candidate in previous_items
+                                if candidate.supplier_uuid is not None
+                            ),
                             None,
                         ),
-                        "note": next((candidate.note for candidate in previous_items if candidate.note), None),
+                        "note": next(
+                            (
+                                candidate.note
+                                for candidate in previous_items
+                                if candidate.note
+                            ),
+                            None,
+                        ),
                     },
                 )
             merged_generated.append(item)
@@ -152,14 +190,22 @@ class ShoppingListService(BaseService[ShoppingList]):
                 "warnings": regenerated.warnings,
             },
         )
-        return await self.update(updated.model_copy(update={"status": self._status_after_items(updated)}))
+        return await self.update(
+            updated.model_copy(update={"status": self._status_after_items(updated)})
+        )
 
-    async def add_manual_item(self, uuid: UUID, item: ShoppingItem, expected_version: int) -> ShoppingList:
+    async def add_manual_item(
+        self, uuid: UUID, item: ShoppingItem, expected_version: int
+    ) -> ShoppingList:
         existing = await self._get_existing(uuid)
         self._assert_version(existing, expected_version)
-        manual = item.model_copy(update={"manual": True, "source_key": None, "lines": []})
+        manual = item.model_copy(
+            update={"manual": True, "source_key": None, "lines": []}
+        )
         updated = existing.model_copy(update={"items": [*existing.items, manual]})
-        return await self.update(updated.model_copy(update={"status": self._status_after_items(updated)}))
+        return await self.update(
+            updated.model_copy(update={"status": self._status_after_items(updated)})
+        )
 
     async def update_item(
         self,
@@ -176,24 +222,34 @@ class ShoppingListService(BaseService[ShoppingList]):
             if item.uuid == item_uuid:
                 found = True
                 candidate = item.model_copy(update=changes)
-                updated_items.append(ShoppingItem.model_validate(candidate.model_dump()))
+                updated_items.append(
+                    ShoppingItem.model_validate(candidate.model_dump())
+                )
             else:
                 updated_items.append(item)
         if not found:
             raise ShoppingItemNotFound(item_uuid)
         updated = existing.model_copy(update={"items": updated_items})
-        return await self.update(updated.model_copy(update={"status": self._status_after_items(updated)}))
+        return await self.update(
+            updated.model_copy(update={"status": self._status_after_items(updated)})
+        )
 
-    async def remove_item(self, uuid: UUID, item_uuid: StdUUID, expected_version: int) -> ShoppingList:
+    async def remove_item(
+        self, uuid: UUID, item_uuid: StdUUID, expected_version: int
+    ) -> ShoppingList:
         existing = await self._get_existing(uuid)
         self._assert_version(existing, expected_version)
         remaining = [item for item in existing.items if item.uuid != item_uuid]
         if len(remaining) == len(existing.items):
             raise ShoppingItemNotFound(item_uuid)
         updated = existing.model_copy(update={"items": remaining})
-        return await self.update(updated.model_copy(update={"status": self._status_after_items(updated)}))
+        return await self.update(
+            updated.model_copy(update={"status": self._status_after_items(updated)})
+        )
 
-    async def update_with_expected(self, uuid: UUID, payload: ShoppingList, expected_version: int) -> ShoppingList:
+    async def update_with_expected(
+        self, uuid: UUID, payload: ShoppingList, expected_version: int
+    ) -> ShoppingList:
         existing = await self._get_existing(uuid)
         self._assert_version(existing, expected_version)
         updated = payload.model_copy(
@@ -232,8 +288,14 @@ class ShoppingListService(BaseService[ShoppingList]):
         )
         lines = [shopping_list.name, ""]
         current_group: tuple[str, str] | None = None
-        for item in sorted(selected, key=lambda i: (str(i.supplier_uuid or ""), i.rayon or "", i.name.lower())):
-            group = (str(item.supplier_uuid or "Sans fournisseur"), item.rayon or "Sans rayon")
+        for item in sorted(
+            selected,
+            key=lambda i: (str(i.supplier_uuid or ""), i.rayon or "", i.name.lower()),
+        ):
+            group = (
+                str(item.supplier_uuid or "Sans fournisseur"),
+                item.rayon or "Sans rayon",
+            )
             if group != current_group:
                 current_group = group
                 lines.extend([f"[{group[0]} / {group[1]}]"])
@@ -253,7 +315,9 @@ class ShoppingListService(BaseService[ShoppingList]):
             if len(items) > 1
         ]
         return {
-            "warnings": [warning.model_dump(mode="json") for warning in shopping_list.warnings],
+            "warnings": [
+                warning.model_dump(mode="json") for warning in shopping_list.warnings
+            ],
             "duplicates": duplicates,
             "checked_count": sum(1 for item in shopping_list.items if item.checked),
             "items_count": len(shopping_list.items),
@@ -265,12 +329,19 @@ class ShoppingListService(BaseService[ShoppingList]):
             raise ShoppingListNotFound(uuid)
         return existing
 
-    def _list_from_projection(self, projection: ShoppingProjection, name: str) -> ShoppingList:
+    def _list_from_projection(
+        self, projection: ShoppingProjection, name: str
+    ) -> ShoppingList:
         items = self._items_from_projection_ingredients(projection.ingredients)
         warnings = self._projection_warnings([projection])
         warnings.extend(self._warnings_for_items(items))
         if not items:
-            warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
+            warnings.append(
+                ShoppingListWarning(
+                    code=ShoppingWarningCode.EMPTY_PROJECTION,
+                    details="No ingredient found",
+                )
+            )
         return ShoppingList(
             name=name,
             status=self._status_after_generation(warnings),
@@ -288,12 +359,16 @@ class ShoppingListService(BaseService[ShoppingList]):
         date_start: date,
         date_end: date,
         name: str,
-        tenant_uri: str | None,
     ) -> ShoppingList:
         if self._meal_plan_client is None:
             raise RuntimeError("MealPlanClient is required to generate a shopping list")
-        projection = await self._meal_plan_client.get_calendar_shopping_projection(date_start, date_end, tenant_uri)
-        return self._list_from_period_projection([projection], date_start=date_start, date_end=date_end, name=name)
+        projection = await self._meal_plan_client.get_calendar_shopping_projection(
+            date_start,
+            date_end,
+        )
+        return self._list_from_period_projection(
+            [projection], date_start=date_start, date_end=date_end, name=name
+        )
 
     def _list_from_period_projection(
         self,
@@ -308,7 +383,9 @@ class ShoppingListService(BaseService[ShoppingList]):
         for projection in projections:
             source_meal_plan_uuids.append(projection.meal_plan_uuid)
             for ingredient in projection.ingredients:
-                clipped = self._clip_projection_ingredient(ingredient, projection, date_start, date_end)
+                clipped = self._clip_projection_ingredient(
+                    ingredient, projection, date_start, date_end
+                )
                 if clipped is None:
                     continue
                 projected_ingredients.append(clipped)
@@ -316,7 +393,12 @@ class ShoppingListService(BaseService[ShoppingList]):
         warnings = self._projection_warnings(projections)
         warnings.extend(self._warnings_for_items(items))
         if not items:
-            warnings.append(ShoppingListWarning(code=ShoppingWarningCode.EMPTY_PROJECTION, details="No ingredient found"))
+            warnings.append(
+                ShoppingListWarning(
+                    code=ShoppingWarningCode.EMPTY_PROJECTION,
+                    details="No ingredient found",
+                )
+            )
         return ShoppingList(
             name=name,
             status=self._status_after_generation(warnings),
@@ -346,10 +428,16 @@ class ShoppingListService(BaseService[ShoppingList]):
             return ingredient.model_copy(
                 update={
                     "lines": lines,
-                    "aggregated": ingredient.aggregated.model_copy(update={"quantity": quantity}),
+                    "aggregated": ingredient.aggregated.model_copy(
+                        update={"quantity": quantity}
+                    ),
                 },
             )
-        if not ingredient.lines and date_start <= projection.period.start and projection.period.end <= date_end:
+        if (
+            not ingredient.lines
+            and date_start <= projection.period.start
+            and projection.period.end <= date_end
+        ):
             return ingredient
         return None
 
@@ -358,7 +446,9 @@ class ShoppingListService(BaseService[ShoppingList]):
         units_by_ingredient: dict[StdUUID, set[str]] = {}
         for item in items:
             if item.ingredient_uuid is not None and item.unit:
-                units_by_ingredient.setdefault(item.ingredient_uuid, set()).add(item.unit)
+                units_by_ingredient.setdefault(item.ingredient_uuid, set()).add(
+                    item.unit
+                )
         return [
             ShoppingListWarning(
                 code=ShoppingWarningCode.UNIT_MISMATCH,
@@ -370,9 +460,13 @@ class ShoppingListService(BaseService[ShoppingList]):
         ]
 
     @staticmethod
-    def _projection_warnings(projections: list[ShoppingProjection]) -> list[ShoppingListWarning]:
+    def _projection_warnings(
+        projections: list[ShoppingProjection],
+    ) -> list[ShoppingListWarning]:
         warnings: list[ShoppingListWarning] = []
-        seen: set[tuple[str, StdUUID | None, StdUUID | None, StdUUID | None, str | None]] = set()
+        seen: set[
+            tuple[str, StdUUID | None, StdUUID | None, StdUUID | None, str | None]
+        ] = set()
         for projection in projections:
             for warning in projection.warnings:
                 if warning.code == ShoppingWarningCode.UNIT_MISMATCH:
@@ -400,9 +494,15 @@ class ShoppingListService(BaseService[ShoppingList]):
         return warnings
 
     @staticmethod
-    def _item_from_projection_ingredient(ingredient: ShoppingProjectionIngredient) -> ShoppingItem:
-        aggregated = canonicalize_quantity(ingredient.aggregated.quantity, ingredient.aggregated.unit)
-        source_key = ShoppingListService._canonical_source_key(ingredient.ingredient_uuid, aggregated.unit)
+    def _item_from_projection_ingredient(
+        ingredient: ShoppingProjectionIngredient,
+    ) -> ShoppingItem:
+        aggregated = canonicalize_quantity(
+            ingredient.aggregated.quantity, ingredient.aggregated.unit
+        )
+        source_key = ShoppingListService._canonical_source_key(
+            ingredient.ingredient_uuid, aggregated.unit
+        )
         return ShoppingItem(
             name=ingredient.name or str(ingredient.ingredient_uuid),
             ingredient_uuid=ingredient.ingredient_uuid,
@@ -432,7 +532,9 @@ class ShoppingListService(BaseService[ShoppingList]):
                         else None
                     ),
                     occurrence_count=line.occurrence_count,
-                    scaled_quantity=canonicalize_quantity(line.scaled_quantity, line.unit).quantity,
+                    scaled_quantity=canonicalize_quantity(
+                        line.scaled_quantity, line.unit
+                    ).quantity,
                     unit=canonicalize_quantity(line.scaled_quantity, line.unit).unit,
                     scale_factor=line.scale_factor,
                     headcount=line.headcount,
@@ -470,7 +572,9 @@ class ShoppingListService(BaseService[ShoppingList]):
         return list(items_by_key.values())
 
     @staticmethod
-    def _status_after_generation(warnings: list[ShoppingListWarning]) -> ShoppingListStatus:
+    def _status_after_generation(
+        warnings: list[ShoppingListWarning],
+    ) -> ShoppingListStatus:
         return ShoppingListStatus.TO_CHECK if warnings else ShoppingListStatus.VALIDATED
 
     @staticmethod
@@ -491,7 +595,9 @@ class ShoppingListService(BaseService[ShoppingList]):
             raise VersionConflict(expected_version, entity.version)
 
     @staticmethod
-    def _default_name(meal_plan: dict[str, object], projection: ShoppingProjection) -> str:
+    def _default_name(
+        meal_plan: dict[str, object], projection: ShoppingProjection
+    ) -> str:
         plan_name = meal_plan.get("name")
         if isinstance(plan_name, str) and plan_name.strip():
             return f"Courses - {plan_name.strip()}"
@@ -525,6 +631,10 @@ class ShoppingListService(BaseService[ShoppingList]):
         if item.quantity is None:
             return ""
         quantity_value = float(item.quantity)
-        quantity = int(quantity_value) if quantity_value.is_integer() else round(quantity_value, 2)
+        quantity = (
+            int(quantity_value)
+            if quantity_value.is_integer()
+            else round(quantity_value, 2)
+        )
         unit = f" {item.unit}" if item.unit else ""
         return f" - {quantity}{unit}"

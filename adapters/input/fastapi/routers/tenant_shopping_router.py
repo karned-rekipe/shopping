@@ -7,7 +7,11 @@ from uuid import uuid4
 
 from arclith.adapters.context import get_adapter_tenant_context
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection, AsyncIOMotorDatabase
+from motor.motor_asyncio import (
+    AsyncIOMotorClient,
+    AsyncIOMotorCollection,
+    AsyncIOMotorDatabase,
+)
 from uuid6 import uuid7
 
 from adapters.input.fastapi.dependencies import inject_tenant_uri
@@ -105,7 +109,9 @@ class TenantShoppingRouter:
             sort=[("period_start", -1), ("created_at", -1), ("name", 1)],
         )
         response.headers["X-Total-Count"] = str(total)
-        return _paginated([_shopping_list_payload(doc) for doc in data], total, page, per_page)
+        return _paginated(
+            [_shopping_list_payload(doc) for doc in data], total, page, per_page
+        )
 
     async def get_shopping_list(self, uuid: str, response: Response) -> dict[str, Any]:
         doc = await _shopping_list_doc(uuid)
@@ -126,7 +132,11 @@ class TenantShoppingRouter:
         now = _now()
         result = await _shopping_lists().update_one(
             {"_id": uuid, "deleted_at": None},
-            {"$push": {"items": item}, "$set": {"updated_at": now}, "$inc": {"version": 1}},
+            {
+                "$push": {"items": item},
+                "$set": {"updated_at": now},
+                "$inc": {"version": 1},
+            },
         )
         if result.modified_count != 1:
             raise HTTPException(status_code=409, detail="Ajout item impossible")
@@ -146,7 +156,9 @@ class TenantShoppingRouter:
         doc = await _shopping_list_doc(uuid)
         _check_if_match(doc, if_match)
 
-        patch = {field: payload[field] for field in _ITEM_PATCH_FIELDS if field in payload}
+        patch = {
+            field: payload[field] for field in _ITEM_PATCH_FIELDS if field in payload
+        }
         if not patch:
             response.headers["ETag"] = f'"{_version(doc)}"'
             return _success(_shopping_list_payload(doc))
@@ -190,9 +202,13 @@ class TenantShoppingRouter:
             sort=[("name", 1), ("created_at", 1)],
         )
         response.headers["X-Total-Count"] = str(total)
-        return _paginated([_supplier_payload(doc) for doc in data], total, page, per_page)
+        return _paginated(
+            [_supplier_payload(doc) for doc in data], total, page, per_page
+        )
 
-    async def create_supplier(self, payload: Document, response: Response) -> dict[str, Any]:
+    async def create_supplier(
+        self, payload: Document, response: Response
+    ) -> dict[str, Any]:
         name = _required_string(payload, "name")
         supplier_type = _supplier_type(payload.get("supplier_type"))
         now = _now()
@@ -242,7 +258,9 @@ class TenantShoppingRouter:
             {"$set": update, "$inc": {"version": 1}},
         )
         if result.modified_count != 1:
-            raise HTTPException(status_code=409, detail="Modification fournisseur impossible")
+            raise HTTPException(
+                status_code=409, detail="Modification fournisseur impossible"
+            )
 
         updated = await _supplier_doc(uuid)
         response.headers["ETag"] = f'"{_version(updated)}"'
@@ -257,7 +275,9 @@ def _tenant_db() -> AsyncIOMotorDatabase:
     uri = coords.get("uri")
     db_name = coords.get("shopping_db_name") or coords.get("db_name")
     if not uri or not db_name:
-        raise HTTPException(status_code=500, detail="Coordonnées MongoDB tenant incomplètes")
+        raise HTTPException(
+            status_code=500, detail="Coordonnées MongoDB tenant incomplètes"
+        )
 
     client = _CLIENTS.get(uri)
     if client is None:
@@ -322,8 +342,12 @@ def _shopping_list_payload(doc: Document) -> Document:
         "period_start": _nullable_string(doc.get("period_start")),
         "period_end": _nullable_string(doc.get("period_end")),
         "generated_at": _nullable_timestamp(doc.get("generated_at")),
-        "items": [_shopping_item_payload(item) for item in _documents(doc.get("items"))],
-        "warnings": [_warning_payload(warning) for warning in _documents(doc.get("warnings"))],
+        "items": [
+            _shopping_item_payload(item) for item in _documents(doc.get("items"))
+        ],
+        "warnings": [
+            _warning_payload(warning) for warning in _documents(doc.get("warnings"))
+        ],
     }
 
 
@@ -411,7 +435,9 @@ def _export_items(doc: Document, payload: Document) -> list[Document]:
     ]
     return [
         item
-        for item in (_shopping_item_payload(raw) for raw in _documents(doc.get("items")))
+        for item in (
+            _shopping_item_payload(raw) for raw in _documents(doc.get("items"))
+        )
         if all(predicate(item) for predicate in predicates)
     ]
 
@@ -439,7 +465,10 @@ def _check_if_match(doc: Document, if_match: str | None) -> None:
     expected = int(raw)
     current = _version(doc)
     if current != expected:
-        raise HTTPException(status_code=412, detail=f"Version mismatch: expected v{expected}, current v{current}")
+        raise HTTPException(
+            status_code=412,
+            detail=f"Version mismatch: expected v{expected}, current v{current}",
+        )
 
 
 def _paginated(data: list[Document], total: int, page: int, per_page: int) -> Document:
@@ -501,7 +530,9 @@ def _documents(value: Any) -> list[Document]:
 def _string_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [item for item in (_nullable_string(candidate) for candidate in value) if item]
+    return [
+        item for item in (_nullable_string(candidate) for candidate in value) if item
+    ]
 
 
 def _required_string(payload: Document, key: str) -> str:
