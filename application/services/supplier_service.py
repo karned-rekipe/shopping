@@ -8,6 +8,10 @@ class SupplierService(BaseService[Supplier]):
         super().__init__(repository, logger, retention_days)
         self._supplier_repo = repository
 
+    @property
+    def repository(self) -> SupplierRepository:
+        return self._supplier_repo
+
     async def find_by_name(self, name: str) -> list[Supplier]:
         self._logger.info("Finding suppliers by name", name=name)
         return [supplier for supplier in await self._supplier_repo.find_by_name(name) if not supplier.is_deleted]
