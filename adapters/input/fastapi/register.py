@@ -1,9 +1,14 @@
 from adapters.input.fastapi.routers import (
     AdminRouter,
+    PortabilityRouter,
     ShoppingListRouter,
     SupplierRouter,
 )
-from adapters.input.fastapi.dependencies import require_authenticated_request
+from adapters.input.fastapi.dependencies import (
+    require_authenticated_request,
+    require_portability_request,
+)
+from application.portability import EntityBinding, ShoppingPortabilityService
 from arclith import Arclith
 from fastapi import Depends, FastAPI
 from infrastructure.containers.shopping_list_container import (
@@ -11,6 +16,8 @@ from infrastructure.containers.shopping_list_container import (
     build_supplier_service,
 )
 from infrastructure.purge_registry import purge_registry
+from domain.models.shopping_list import ShoppingList
+from domain.models.supplier import Supplier
 
 
 def register_routers(app: FastAPI, arclith: Arclith) -> None:
@@ -26,3 +33,13 @@ def register_routers(app: FastAPI, arclith: Arclith) -> None:
         SupplierRouter(supplier_service, logger).router, dependencies=protected
     )
     app.include_router(AdminRouter(purge_registry).router, dependencies=protected)
+    portability = ShoppingPortabilityService(
+        (
+            EntityBinding("supplier", Supplier, supplier_service.repository),
+            EntityBinding("shopping_list", ShoppingList, service.repository),
+        )
+    )
+    app.include_router(
+        PortabilityRouter(portability).router,
+        dependencies=[Depends(require_portability_request)],
+    )

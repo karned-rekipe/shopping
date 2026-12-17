@@ -60,6 +60,10 @@ class ShoppingListService(BaseService[ShoppingList]):
         self._find_by_name_uc = FindByNameUseCase(repository, logger)
         self._meal_plan_client = meal_plan_client
 
+    @property
+    def repository(self) -> ShoppingListRepository:
+        return self._shopping_list_repo
+
     async def find_by_name(self, name: str) -> list[ShoppingList]:
         return await self._find_by_name_uc.execute(name)
 
