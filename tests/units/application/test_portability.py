@@ -2,11 +2,19 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from hashlib import sha256
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from fastapi import FastAPI
+import httpx
 from pydantic import BaseModel
+import pytest
 
-from application.portability import EntityBinding, ShoppingPortabilityService
+from adapters.input.fastapi.routers.portability_router import PortabilityRouter
+from application.portability import (
+    EntityBinding,
+    PortabilityValidationError,
+    ShoppingPortabilityService,
+)
 
 
 class PortableItem(BaseModel):
@@ -68,3 +76,118 @@ async def test_export_import_replay_does_not_duplicate_objects() -> None:
     assert first["created"] == 1
     assert replay["unchanged"] == 1
     assert list(target.items.values()) == [item]
+
+
+async def test_portability_http_contract_verifies_before_writing() -> None:
+    source = FakeService()
+    target = FakeService()
+    item = PortableItem(
+        uuid=UUID("019b2e68-0000-7000-8000-000000000086"),
+        name="portable",
+    )
+    source.items[item.uuid] = item
+    exporter = ShoppingPortabilityService(
+        (EntityBinding("item", PortableItem, source),)
+    )
+    importer = ShoppingPortabilityService(
+        (EntityBinding("item", PortableItem, target),)
+    )
+    content = b"".join([line async for line in exporter.export_lines()])
+    digest = sha256(content).hexdigest()
+    app = FastAPI()
+    app.include_router(PortabilityRouter(importer).router)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        exported = await client.get("/v1/portability/export")
+        unsupported = await client.post(
+            f"/v1/portability/imports/{uuid4()}/dry-run",
+            content=content,
+            headers={
+                "Content-Type": "text/plain",
+                "X-Rekipe-Content-Sha256": digest,
+            },
+        )
+        altered = await client.post(
+            f"/v1/portability/imports/{uuid4()}/apply",
+            content=content,
+            headers={
+                "Content-Type": "application/x-ndjson",
+                "X-Rekipe-Content-Sha256": "0" * 64,
+                "X-Rekipe-Collision-Strategy": "merge",
+            },
+        )
+        assert target.items == {}
+        dry_run = await client.post(
+            f"/v1/portability/imports/{uuid4()}/dry-run",
+            content=content,
+            headers={
+                "Content-Type": "application/x-ndjson",
+                "X-Rekipe-Content-Sha256": digest,
+            },
+        )
+        applied = await client.post(
+            f"/v1/portability/imports/{uuid4()}/apply",
+            content=content,
+            headers={
+                "Content-Type": "application/x-ndjson",
+                "X-Rekipe-Content-Sha256": digest,
+                "X-Rekipe-Collision-Strategy": "merge",
+            },
+        )
+
+    assert exported.status_code == 200
+    assert exported.headers["X-Rekipe-Object-Count"] == "0"
+    assert unsupported.status_code == 415
+    assert altered.status_code == 422
+    assert target.items == {item.uuid: item}
+    assert dry_run.json()["writes_performed"] is False
+    assert applied.json()["created"] == 1
+
+
+async def test_collision_strategies_and_invalid_streams_fail_closed() -> None:
+    target = FakeService()
+    current = PortableItem(
+        uuid=UUID("019b2e68-0000-7000-8000-000000000086"),
+        name="current",
+    )
+    imported = current.model_copy(update={"name": "imported"})
+    target.items[current.uuid] = current
+    service = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = (
+        b'{"type":"item","schema_version":"1.0","data":'
+        + imported.model_dump_json().encode()
+        + b"}\n"
+    )
+    digest = sha256(content).hexdigest()
+
+    report = await service.validate(_lines(content), expected_sha256=digest)
+    with pytest.raises(PortabilityValidationError, match="Collision"):
+        await service.apply(_lines(content), expected_sha256=digest, strategy="reject")
+    with pytest.raises(PortabilityValidationError, match="pas vide"):
+        await service.apply(
+            _lines(content),
+            expected_sha256=digest,
+            strategy="replace_empty_tenant",
+        )
+    with pytest.raises(PortabilityValidationError, match="Stratégie"):
+        await service.apply(_lines(content), expected_sha256=digest, strategy="unknown")
+    with pytest.raises(PortabilityValidationError, match="incompatible"):
+        await service.validate(
+            _lines(b"{}\n"), expected_sha256=sha256(b"{}\n").hexdigest()
+        )
+    duplicated = content + content
+    with pytest.raises(PortabilityValidationError, match="dupliqué"):
+        await service.validate(
+            _lines(duplicated),
+            expected_sha256=sha256(duplicated).hexdigest(),
+        )
+    merged = await service.apply(
+        _lines(content), expected_sha256=digest, strategy="merge"
+    )
+
+    assert report["collisions"] == [{"type": "item", "uuid": str(current.uuid)}]
+    assert merged["updated"] == 1
+    assert target.items[current.uuid].name == "imported"
