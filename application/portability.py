@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import hashlib
 import json
@@ -24,6 +24,8 @@ class EntityBinding:
     name: str
     model: type[BaseModel]
     service: EntityService
+    stream: Callable[[], AsyncIterator[Any]] | None = None
+    count: Callable[[], Awaitable[int]] | None = None
 
 
 class PortabilityValidationError(ValueError):
@@ -40,9 +42,10 @@ class ShoppingPortabilityService:
         self.bindings = bindings
         self._by_name = {binding.name: binding for binding in bindings}
 
-    async def export_lines(self) -> AsyncIterator[bytes]:
+    async def export_lines(self, expected_count: int | None = None) -> AsyncIterator[bytes]:
+        exported = 0
         for binding in self.bindings:
-            for entity in await binding.service.find_all():
+            async for entity in self._entities(binding):
                 envelope = {
                     "type": binding.name,
                     "schema_version": self.schema_version,
@@ -50,18 +53,35 @@ class ShoppingPortabilityService:
                         mode="json", exclude_computed_fields=True
                     ),
                 }
-                yield (
-                    json.dumps(
-                        envelope, ensure_ascii=False, separators=(",", ":")
-                    ).encode()
-                    + b"\n"
-                )
+                yield json.dumps(
+                    envelope, ensure_ascii=False, separators=(",", ":")
+                ).encode() + b"\n"
+                exported += 1
+        if expected_count is not None and exported != expected_count:
+            raise PortabilityValidationError(
+                "export_changed", "Le nombre d'objets a changé pendant l'export"
+            )
 
     async def object_count(self) -> int:
         count = 0
         for binding in self.bindings:
-            count += len(await binding.service.find_all())
+            count += await self._count(binding)
         return count
+
+    @staticmethod
+    async def _entities(binding: EntityBinding) -> AsyncIterator[Any]:
+        if binding.stream is not None:
+            async for entity in binding.stream():
+                yield entity
+        else:
+            for entity in await binding.service.find_all():
+                yield entity
+
+    @staticmethod
+    async def _count(binding: EntityBinding) -> int:
+        if binding.count is not None:
+            return await binding.count()
+        return len(await binding.service.find_all())
 
     async def validate(
         self,
@@ -112,7 +132,7 @@ class ShoppingPortabilityService:
             )
         if strategy == "replace_empty_tenant":
             for binding in self.bindings:
-                if await binding.service.find_all():
+                if await self._count(binding):
                     raise PortabilityValidationError(
                         "tenant_not_empty",
                         "Le tenant cible n'est pas vide",
