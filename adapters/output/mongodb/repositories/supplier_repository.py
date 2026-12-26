@@ -2,13 +2,13 @@ import re
 from typing import Any
 
 from arclith.adapters.output.mongodb.config import MongoDBConfig
-from arclith.adapters.output.mongodb.repository import MongoDBRepository
+from adapters.output.mongodb.repositories.portability_repository import PortabilityMongoRepository
 from arclith.domain.ports.logger import Logger
 from domain.models.supplier import Supplier
 from domain.ports.output.supplier_repository import SupplierRepository
 
 
-class MongoDBSupplierRepository(MongoDBRepository[Supplier], SupplierRepository):
+class MongoDBSupplierRepository(PortabilityMongoRepository[Supplier], SupplierRepository):
     def __init__(self, config: MongoDBConfig, logger: Logger) -> None:
         super().__init__(config, Supplier, logger)
 

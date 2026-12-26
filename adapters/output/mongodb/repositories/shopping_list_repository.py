@@ -4,13 +4,13 @@ from typing import Any, cast
 from uuid import UUID
 
 from arclith.adapters.output.mongodb.config import MongoDBConfig
-from arclith.adapters.output.mongodb.repository import MongoDBRepository
+from adapters.output.mongodb.repositories.portability_repository import PortabilityMongoRepository
 from arclith.domain.ports.logger import Logger
 from domain.models.shopping_list import ShoppingList
 from domain.ports.output.shopping_list_repository import ShoppingListRepository
 
 
-class MongoDBShoppingListRepository(MongoDBRepository[ShoppingList], ShoppingListRepository):
+class MongoDBShoppingListRepository(PortabilityMongoRepository[ShoppingList], ShoppingListRepository):
     def __init__(self, config: MongoDBConfig, logger: Logger) -> None:
         super().__init__(config, ShoppingList, logger)
 

@@ -1,3 +1,7 @@
+from typing import Any
+
+from pydantic import BaseModel
+
 from adapters.input.fastapi.routers import (
     AdminRouter,
     PortabilityRouter,
@@ -20,6 +24,14 @@ from domain.models.shopping_list import ShoppingList
 from domain.models.supplier import Supplier
 
 
+def _portability_binding(name: str, model: type[BaseModel], repository: Any) -> EntityBinding:
+    stream = getattr(repository, "stream_portability", None)
+    count = getattr(repository, "count_portability", None)
+    if callable(stream) and callable(count):
+        return EntityBinding(name, model, repository, stream=stream, count=count)
+    return EntityBinding(name, model, repository)
+
+
 def register_routers(app: FastAPI, arclith: Arclith) -> None:
     protected = [Depends(require_authenticated_request)]
     service, logger = build_shopping_list_service(arclith)
@@ -35,8 +47,8 @@ def register_routers(app: FastAPI, arclith: Arclith) -> None:
     app.include_router(AdminRouter(purge_registry).router, dependencies=protected)
     portability = ShoppingPortabilityService(
         (
-            EntityBinding("supplier", Supplier, supplier_service.repository),
-            EntityBinding("shopping_list", ShoppingList, service.repository),
+            _portability_binding("supplier", Supplier, supplier_service.repository),
+            _portability_binding("shopping_list", ShoppingList, service.repository),
         )
     )
     app.include_router(

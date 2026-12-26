@@ -26,9 +26,18 @@ class PortableItem(BaseModel):
 class FakeService:
     def __init__(self) -> None:
         self.items: dict[UUID, PortableItem] = {}
+        self.streamed = 0
 
     async def find_all(self) -> list[PortableItem]:
         return list(self.items.values())
+
+    async def stream_portability(self) -> AsyncIterator[PortableItem]:
+        for item in self.items.values():
+            self.streamed += 1
+            yield item
+
+    async def count_portability(self) -> int:
+        return len(self.items)
 
     async def read(self, uuid: UUID) -> PortableItem | None:
         return self.items.get(uuid)
@@ -45,6 +54,38 @@ class FakeService:
 async def _lines(content: bytes) -> AsyncIterator[bytes]:
     for line in content.splitlines(keepends=True):
         yield line
+
+
+async def test_export_streams_without_loading_all() -> None:
+    source = FakeService()
+    for number in range(250):
+        item = PortableItem(uuid=UUID(int=number + 1), name=f"item-{number}")
+        source.items[item.uuid] = item
+    exporter = ShoppingPortabilityService((EntityBinding(
+        "item", PortableItem, source, source.stream_portability, source.count_portability
+    ),))
+
+    assert await exporter.object_count() == 250
+    stream = exporter.export_lines()
+    first = await anext(stream)
+    assert b'"name":"item-0"' in first
+    assert source.streamed == 1
+    remaining = [line async for line in stream]
+    assert len(remaining) == 249
+    assert source.streamed == 250
+
+
+async def test_export_fails_if_object_count_changes() -> None:
+    source = FakeService()
+    for number in range(101):
+        item = PortableItem(uuid=UUID(int=number + 1), name=f"item-{number}")
+        source.items[item.uuid] = item
+    exporter = ShoppingPortabilityService((EntityBinding(
+        "item", PortableItem, source, source.stream_portability, source.count_portability
+    ),))
+    stream = exporter.export_lines(expected_count=102)
+    with pytest.raises(PortabilityValidationError, match="changé"):
+        _ = [line async for line in stream]
 
 
 async def test_export_import_replay_does_not_duplicate_objects() -> None:
