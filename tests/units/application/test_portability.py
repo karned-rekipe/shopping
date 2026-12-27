@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from hashlib import sha256
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -54,6 +55,68 @@ class FakeService:
 async def _lines(content: bytes) -> AsyncIterator[bytes]:
     for line in content.splitlines(keepends=True):
         yield line
+
+
+@pytest.mark.parametrize("use_file", [False, True])
+async def test_empty_tenant_import_resumes_an_identical_subset(
+    tmp_path: Path, use_file: bool,
+) -> None:
+    source, target = FakeService(), FakeService()
+    first = PortableItem(uuid=UUID(int=101), name="premier")
+    second = PortableItem(uuid=UUID(int=102), name="second")
+    source.items.update({first.uuid: first, second.uuid: second})
+    target.items[first.uuid] = first
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = b"".join([line async for line in exporter.export_lines()])
+    digest = sha256(content).hexdigest()
+    source_path = tmp_path / "source.ndjson"
+    source_path.write_bytes(content)
+    async def apply():
+        return await importer.apply(None if use_file else _lines(content),
+                                    source_path=source_path if use_file else None,
+                                    expected_sha256=digest, strategy="replace_empty_tenant")
+    resumed = await apply()
+    assert resumed["created"] == 1 and resumed["unchanged"] == 1 and resumed["verified"] is True
+    assert target.items == source.items
+    replay = await apply()
+    assert replay["created"] == 0 and replay["unchanged"] == 2
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+async def test_empty_tenant_import_refuses_conflicts_before_writes(foreign: bool) -> None:
+    source, target = FakeService(), FakeService()
+    first = PortableItem(uuid=UUID(int=101), name="premier")
+    second = PortableItem(uuid=UUID(int=102), name="second")
+    source.items.update({first.uuid: first, second.uuid: second})
+    existing = PortableItem(uuid=UUID(int=103) if foreign else first.uuid, name="autre")
+    target.items[existing.uuid] = existing
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = b"".join([line async for line in exporter.export_lines()])
+    before = dict(target.items)
+    with pytest.raises(PortabilityValidationError) as error:
+        await importer.apply(_lines(content), expected_sha256=sha256(content).hexdigest(),
+                             strategy="replace_empty_tenant")
+    assert error.value.code == "tenant_not_empty"
+    assert target.items == before
+
+
+async def test_apply_checks_checksum_and_duplicate_ids_before_writes() -> None:
+    source, target = FakeService(), FakeService()
+    item = PortableItem(uuid=UUID(int=101), name="test")
+    source.items[item.uuid] = item
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = b"".join([line async for line in exporter.export_lines()])
+    with pytest.raises(PortabilityValidationError) as error:
+        await importer.apply(_lines(content), expected_sha256="0" * 64, strategy="merge")
+    assert error.value.code == "content_checksum_invalid" and not target.items
+    duplicate = content + content
+    with pytest.raises(PortabilityValidationError) as error:
+        await importer.apply(_lines(duplicate), expected_sha256=sha256(duplicate).hexdigest(),
+                             strategy="merge")
+    assert error.value.code == "duplicate_uuid" and not target.items
 
 
 @pytest.mark.parametrize("existing", [False, True])
