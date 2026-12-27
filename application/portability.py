@@ -91,6 +91,8 @@ class ShoppingPortabilityService:
     ) -> dict[str, Any]:
         digest = hashlib.sha256()
         counts = {binding.name: 0 for binding in self.bindings}
+        planned = {"create": 0, "update": 0, "unchanged": 0}
+        target_state = hashlib.sha256()
         collisions: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
         async for raw_line in lines:
@@ -104,7 +106,21 @@ class ShoppingPortabilityService:
             seen.add(key)
             counts[binding.name] += 1
             existing = await binding.service.read(entity.uuid)
-            if existing is not None and not _same_entity(existing, entity):
+            version = None if existing is None else getattr(existing, "version", None)
+            if existing is not None and (type(version) is not int or version < 1):
+                raise PortabilityValidationError(
+                    "target_version_invalid", "Version de la donnée cible invalide"
+                )
+            target_state.update(json.dumps(
+                [binding.name, str(entity.uuid), version],
+                ensure_ascii=True, separators=(",", ":"),
+            ).encode() + b"\n")
+            if existing is None:
+                planned["create"] += 1
+            elif _same_entity(existing, entity):
+                planned["unchanged"] += 1
+            else:
+                planned["update"] += 1
                 collisions.append({"type": binding.name, "uuid": str(entity.uuid)})
         if digest.hexdigest() != expected_sha256:
             raise PortabilityValidationError(
@@ -115,6 +131,8 @@ class ShoppingPortabilityService:
             "writes_performed": False,
             "object_count": sum(counts.values()),
             "counts": counts,
+            "planned": planned,
+            "target_state_sha256": target_state.hexdigest(),
             "collisions": collisions,
             "warnings": [],
         }
