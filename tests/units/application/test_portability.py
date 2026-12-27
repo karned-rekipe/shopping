@@ -349,3 +349,28 @@ async def test_dry_run_counts_creations_updates_and_unchanged_without_writes() -
     assert (result["created"], result["updated"], result["unchanged"]) == (1, 1, 1)
     replay = await importer.validate(_lines(content), expected_sha256=digest)
     assert replay["planned"] == {"create": 0, "update": 0, "unchanged": 3}
+
+
+@pytest.mark.parametrize("state,ready", [("empty", True), ("partial", True), ("foreign", False), ("changed", False)])
+async def test_empty_import_preview_detects_existing_target_data(state: str, ready: bool) -> None:
+    source, target = FakeService(), FakeService()
+    first = PortableItem(uuid=UUID(int=101), name="premier")
+    second = PortableItem(uuid=UUID(int=102), name="second")
+    source.items.update({first.uuid: first, second.uuid: second})
+    if state == "partial":
+        target.items[first.uuid] = first
+    elif state == "foreign":
+        foreign = PortableItem(uuid=UUID(int=103), name="autre")
+        target.items[foreign.uuid] = foreign
+    elif state == "changed":
+        target.items[first.uuid] = first.model_copy(update={"name": "modifié"})
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = b"".join([line async for line in exporter.export_lines()])
+    original = dict(target.items)
+
+    report = await importer.validate(_lines(content), expected_sha256=sha256(content).hexdigest())
+
+    assert report["empty_import_ready"] is ready
+    assert report["target_counts"] == {"item": len(original)}
+    assert target.items == original
