@@ -258,3 +258,31 @@ async def test_collision_strategies_and_invalid_streams_fail_closed() -> None:
     assert report["collisions"] == [{"type": "item", "uuid": str(current.uuid)}]
     assert merged["updated"] == 1
     assert target.items[current.uuid].name == "imported"
+
+
+async def test_dry_run_counts_creations_updates_and_unchanged_without_writes() -> None:
+    source, target = FakeService(), FakeService()
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    created = PortableItem(uuid=UUID(int=101), name="new")
+    updated = PortableItem(uuid=UUID(int=102), name="updated")
+    unchanged = PortableItem(uuid=UUID(int=103), name="same")
+    source.items.update({item.uuid: item for item in (created, updated, unchanged)})
+    target.items[updated.uuid] = updated.model_copy(update={"name": "old"})
+    target.items[unchanged.uuid] = unchanged
+    before = dict(target.items)
+    content = b"".join([line async for line in exporter.export_lines()])
+    digest = sha256(content).hexdigest()
+
+    report = await importer.validate(_lines(content), expected_sha256=digest)
+    assert report["planned"] == {"create": 1, "update": 1, "unchanged": 1}
+    assert target.items == before
+    target.items[updated.uuid] = target.items[updated.uuid].model_copy(update={"version": 2})
+    changed = await importer.validate(_lines(content), expected_sha256=digest)
+    assert changed["planned"] == report["planned"]
+    assert changed["target_state_sha256"] != report["target_state_sha256"]
+    target.items[updated.uuid] = before[updated.uuid]
+    result = await importer.apply(_lines(content), expected_sha256=digest, strategy="merge")
+    assert (result["created"], result["updated"], result["unchanged"]) == (1, 1, 1)
+    replay = await importer.validate(_lines(content), expected_sha256=digest)
+    assert replay["planned"] == {"create": 0, "update": 0, "unchanged": 3}
