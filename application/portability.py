@@ -12,6 +12,9 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ValidationError
 
 
+MAX_COLLISION_SAMPLES = 100
+
+
 class EntityService(Protocol):
     async def find_all(self) -> list[Any]: ...
 
@@ -125,7 +128,8 @@ class ShoppingPortabilityService:
                     identical[binding.name] += 1
                 else:
                     planned["update"] += 1
-                    collisions.append({"type": binding.name, "uuid": str(entity.uuid)})
+                    if len(collisions) < MAX_COLLISION_SAMPLES:
+                        collisions.append({"type": binding.name, "uuid": str(entity.uuid)})
         if digest.hexdigest() != expected_sha256:
             raise PortabilityValidationError(
                 "content_checksum_invalid", "Checksum invalide"
@@ -144,7 +148,10 @@ class ShoppingPortabilityService:
             "planned": planned,
             "target_state_sha256": target_state.hexdigest(),
             "collisions": collisions,
-            "warnings": [],
+            "collision_count": planned["update"],
+            "collisions_truncated": planned["update"] > len(collisions),
+            "warnings": (["La liste des conflits est limitée aux 100 premiers éléments."]
+                         if planned["update"] > len(collisions) else []),
         }
 
     async def apply(

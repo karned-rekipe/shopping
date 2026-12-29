@@ -420,3 +420,60 @@ async def test_empty_import_preview_detects_existing_target_data(state: str, rea
     assert report["empty_import_ready"] is ready
     assert report["target_counts"] == {"item": len(original)}
     assert target.items == original
+
+
+@pytest.mark.parametrize("count", [0, 100, 101, 250])
+async def test_collision_report_is_bounded_and_complete(count: int) -> None:
+    source, target = FakeService(), FakeService()
+    for number in range(count):
+        item = PortableItem(uuid=UUID(int=number + 1), name=f"new-{number}")
+        source.items[item.uuid] = item
+        target.items[item.uuid] = item.model_copy(update={"name": f"old-{number}"})
+    exporter = ShoppingPortabilityService((EntityBinding("item", PortableItem, source),))
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+    content = b"".join([line async for line in exporter.export_lines()])
+    before = dict(target.items)
+    report = await importer.validate(_lines(content), expected_sha256=sha256(content).hexdigest())
+    assert report["collision_count"] == report["planned"]["update"] == count
+    assert len(report["collisions"]) == min(count, 100)
+    assert report["collisions_truncated"] is (count > 100)
+    assert bool(report["warnings"]) is (count > 100)
+    assert target.items == before
+    if count > 100:
+        last = UUID(int=count)
+        target.items[last] = target.items[last].model_copy(update={"version": 2})
+        changed = await importer.validate(_lines(content), expected_sha256=sha256(content).hexdigest())
+        assert changed["target_state_sha256"] != report["target_state_sha256"]
+
+
+async def test_ten_thousand_collisions_do_not_accumulate_in_python_memory() -> None:
+    import tracemalloc
+    target = FakeService()
+    count = 10_000
+    for number in range(count):
+        item = PortableItem(uuid=UUID(int=number + 1), name="old")
+        target.items[item.uuid] = item
+    importer = ShoppingPortabilityService((EntityBinding("item", PortableItem, target),))
+
+    def line(number: int) -> bytes:
+        item = PortableItem(uuid=UUID(int=number + 1), name="new")
+        return (b'{"type":"item","schema_version":"1.0","data":'
+                + item.model_dump_json().encode() + b"}\n")
+
+    digest = sha256()
+    for number in range(count):
+        digest.update(line(number))
+
+    async def stream() -> AsyncIterator[bytes]:
+        for number in range(count):
+            yield line(number)
+
+    tracemalloc.start()
+    try:
+        report = await importer.validate(stream(), expected_sha256=digest.hexdigest())
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert report["collision_count"] == count and len(report["collisions"]) == 100
+    assert report["collisions_truncated"] is True
+    assert peak < 8 * 1024 * 1024
